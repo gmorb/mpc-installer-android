@@ -25,6 +25,7 @@ type nativeRoot struct {
 	Name    string            // from plugin.json
 	Version string            // from plugin.json
 	Bins    map[string]string // "file32", "file64" or "file": the binary's path inside the folder
+	Desktop []string          // builds for the MPC software on a computer (SDK 1.2), left out: a standalone MPC never reads them
 	PJ      []byte            // plugin.json to write instead of the zip's (nil: the zip's own is right)
 	Fixes   []string          // what was changed to make it install, for the log
 }
@@ -129,7 +130,7 @@ func findNative(files []*zip.File) ([]nativeRoot, error) {
 		if inside {
 			continue
 		}
-		r := nativeRoot{Dir: c.dir, Name: c.pj.Name, Version: c.pj.Version, Bins: map[string]string{}}
+		r := nativeRoot{Dir: c.dir, Name: c.pj.Name, Version: c.pj.Version, Bins: map[string]string{}, Desktop: c.pj.desktopBuilds()}
 		set := map[string]string{}
 		if c.strict {
 			for k, v := range map[string]string{"file32": c.pj.File32, "file64": c.pj.File64, "file": c.pj.File} {

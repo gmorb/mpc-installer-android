@@ -180,6 +180,11 @@ type NFolder struct {
 	Links    int
 	Unpacked int64
 	Notes    []string
+	// What an update must not lose. Keep: paths in the folder that hold the user's own files (the catalog's user_data: ROMs, kits,
+	// banks). KeepExtra: folders whose files are kept when the new version has none of that name (an SDK plugin's Content, since an
+	// SDK zip does not say which files are the user's).
+	Keep      []string
+	KeepExtra []string
 }
 
 // sizes is what each regular file should measure on the device, to check the copy.
@@ -377,8 +382,16 @@ func padVersion(v string) string {
 
 // entriesUnder lists the zip's entries below dir (a folder inside the zip), relative to it, skipping junk and the files in skip
 // (at the folder's top level only).
-func entriesUnder(zr *zip.Reader, dir string, skip map[string]bool) ([]NEntry, int, error) {
-	var out []NEntry
+func entriesUnder(zr *zip.Reader, dir string, skip map[string]bool, leaveOut ...string) ([]NEntry, int, error) {
+	out := []NEntry{}
+	skipped := func(rel string) bool {
+		for _, l := range leaveOut {
+			if rel == l || strings.HasPrefix(rel, l+"/") {
+				return true
+			}
+		}
+		return junk(rel) || skip[rel]
+	}
 	links := 0
 	for _, f := range zr.File {
 		n, err := cleanName(f.Name)
@@ -392,7 +405,7 @@ func entriesUnder(zr *zip.Reader, dir string, skip map[string]bool) ([]NEntry, i
 		if dir == "" {
 			rel = n
 		}
-		if rel == "" || junk(rel) || skip[rel] {
+		if rel == "" || skipped(rel) {
 			continue
 		}
 		e := NEntry{Rel: rel, Zip: f.Name, Size: int64(f.UncompressedSize64), Mode: int64(f.Mode().Perm())}
@@ -403,6 +416,9 @@ func entriesUnder(zr *zip.Reader, dir string, skip map[string]bool) ([]NEntry, i
 			t, err := readZipFile(f, 4096)
 			if err != nil {
 				return nil, 0, err
+			}
+			if !symlinkOK(rel, string(t)) { // inside the zip is not enough: it must stay inside the plugin's own folder
+				return nil, 0, fmt.Errorf("%s is a link that points outside the plugin's folder", rel)
 			}
 			e = NEntry{Rel: rel, Link: string(t)}
 			links++
@@ -429,6 +445,24 @@ type pluginJSON struct {
 	File         string `json:"file"`
 	File32       string `json:"file32"`
 	File64       string `json:"file64"`
+	MacArm       string `json:"macOS-arm64"` // SDK 1.2: builds for the MPC software on a computer
+	MacIntel     string `json:"macOS-intel64"`
+	WinIntel     string `json:"windows-intel64"`
+	WinArm       string `json:"windows-arm64"`
+}
+
+// desktopBuilds lists the plugin's builds for the MPC software on a Mac or PC (.vst bundles and .dll files, relative to its folder).
+// Standalone MPCs ignore them, so they are not copied: they can be many times the size of the plugin itself.
+func (p pluginJSON) desktopBuilds() []string {
+	var out []string
+	for _, v := range []string{p.MacArm, p.MacIntel, p.WinIntel, p.WinArm} {
+		n, err := cleanName(v)
+		if v == "" || err != nil || (!strings.HasSuffix(n, ".vst") && !strings.HasSuffix(n, ".dll")) {
+			continue
+		}
+		out = append(out, n)
+	}
+	return out
 }
 
 func (p pluginJSON) binaryFor(key string) string {
@@ -484,7 +518,7 @@ func (p *Package) NativeFolders(devArch string) ([]NFolder, error) {
 			if r.PJ != nil {
 				skip["plugin.json"] = true
 			}
-			ents, links, err := entriesUnder(&zr.Reader, r.Dir, skip)
+			ents, links, err := entriesUnder(&zr.Reader, r.Dir, skip, r.Desktop...)
 			if err != nil {
 				return nil, err
 			}
@@ -492,7 +526,10 @@ func (p *Package) NativeFolders(devArch string) ([]NFolder, error) {
 				ents = append(ents, NEntry{Rel: "plugin.json", Data: r.PJ, Mode: 0o644})
 				sort.Slice(ents, func(i, j int) bool { return ents[i].Rel < ents[j].Rel })
 			}
-			f := NFolder{Name: r.Folder, ZipPath: p.Path, Title: r.Name, Version: r.Version, Entries: ents, Links: links, Notes: r.Fixes}
+			f := NFolder{Name: r.Folder, ZipPath: p.Path, Title: r.Name, Version: r.Version, Entries: ents, Links: links, Notes: append([]string{}, r.Fixes...), KeepExtra: []string{"Content"}}
+			if len(r.Desktop) > 0 {
+				f.Notes = append(f.Notes, "its builds for the MPC software on a computer are left out: the MPC does not use them")
+			}
 			for _, e := range ents {
 				f.Unpacked += e.size()
 			}
@@ -538,11 +575,31 @@ func (p *Package) NativeFolders(devArch string) ([]NFolder, error) {
 		if got != arch {
 			return nil, fmt.Errorf("%s is built for %s, but this MPC (%s) needs %s: get the %s zip", m.Name, got, devArch, arch, otherZip(devArch))
 		}
+		// A release since November 2026 brings its own plugin.json, which can say more than the conversion knows (MPE, an MPC
+		// Sample's knobs): used as it is when it names this very library.
+		own, ownPJ := names[dir+"/plugin.json"], []byte(nil)
+		if own != nil {
+			if b, err := readZipFile(own, 1<<20); err == nil {
+				var pj pluginJSON
+				if json.Unmarshal(b, &pj) == nil && pj.Name != "" && pj.Manufacturer != "" && names[dir+"/"+pj.binaryFor(key)] != nil {
+					if h, err := readZipFile(names[dir+"/"+pj.binaryFor(key)], 20); err == nil {
+						if a, err := elfArch(h); err == nil && a == arch {
+							ownPJ, meta.Name, meta.Manufacturer = b, pj.Name, pj.Manufacturer
+							if pj.Format == "" {
+								if ownPJ, err = editPluginJSON(b, nil, true); err != nil {
+									ownPJ = nil
+								}
+							}
+						}
+					}
+				}
+			}
+		}
 		folder := legalFolderName(meta.Manufacturer + " - VST - " + meta.Name)
 		if len(folder) >= 128 {
 			return nil, fmt.Errorf("%s: the folder name %q is too long for MPC", m.Name, folder)
 		}
-		ents, links, err := entriesUnder(&zr.Reader, dir, map[string]bool{"plugin-meta.xml": true, "mpc-plugin.json": true})
+		ents, links, err := entriesUnder(&zr.Reader, dir, map[string]bool{"plugin-meta.xml": true, "mpc-plugin.json": true, "plugin.json": true})
 		if err != nil {
 			return nil, err
 		}
@@ -557,7 +614,15 @@ func (p *Package) NativeFolders(devArch string) ([]NFolder, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", m.Name, err)
 		}
+		if ownPJ != nil {
+			pj = ownPJ
+		}
 		f := NFolder{Name: folder, ZipPath: p.Path, Title: meta.Name, Version: version, Links: links}
+		for _, k := range m.UserData {
+			if safeRel(k) {
+				f.Keep = append(f.Keep, k)
+			}
+		}
 		hasVersionXML := false
 		for _, e := range ents {
 			if e.Rel == rel {

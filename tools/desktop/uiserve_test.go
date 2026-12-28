@@ -52,6 +52,22 @@ func TestUIServe(t *testing.T) {
 	cat[0].Downloads, cat[0].License, cat[0].Repo, cat[0].Tier = 1840, "GPL-3.0", "acme/acid", "verified"
 	cat[1].Downloads, cat[1].License, cat[1].Repo, cat[1].Featured = 420, "MIT", "acme/wobble", true
 	cat[2].Downloads = 95
+	day := func(n int) string { return time.Now().AddDate(0, 0, -n).Format("2006-01-02") }
+	cat[0].Added, cat[0].Updated = "2026-09-29", day(2)
+	cat[1].Added, cat[1].Updated = "2026-10-03", "2026-11-01"
+	tap := cat[1] // a new plugin by a new developer that needs Acid, and one for a newer MPC OS
+	tap.ID, tap.Name, tap.Author, tap.Summary, tap.Featured, tap.VerifiedOn = "acid-tap", "Acid Tap", "New Person", "Taps the Acid synth's filter output into any insert slot.", false, nil
+	tap.Added, tap.Updated, tap.Depends, tap.Skin = day(1), day(1), []Dep{{ID: "acid"}}, "New - VST - Acid Tap"
+	next := tap
+	next.ID, next.Name, next.Depends, next.MinOS, next.Skin = "next", "Next Year", nil, "3.99", "New - VST - Next Year"
+	cat = append(cat, tap, next)
+	if os.Getenv("MPC_UI_SWITCH_OFF") != "" { // MPC 3.11 with External Plugin Support switched off, and an old Wobble installed
+		os.WriteFile(fd.dir+"/mpc.version", []byte("3.11.0.7\n"), 0o644)
+		os.WriteFile(fd.dir+"/Settings/MPC/MPC.settings", []byte("<PROPERTIES>\n<VALUE name=\"Enhancements.Enabled\" val=\"0\"/>\n<VALUE name=\"Enhancements.VST2Support\" val=\"0\"/>\n</PROPERTIES>"), 0o644)
+		w := fd.dir + "/Drives/USB STICK/VST2 Plugins/Acme - VST - Wobble"
+		os.MkdirAll(w, 0o755)
+		os.WriteFile(w+"/plugin.json", []byte(`{"name": "Wobble", "manufacturer": "Acme", "version": "2.0.0"}`), 0o644)
+	}
 	sig := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/api/plugin" {

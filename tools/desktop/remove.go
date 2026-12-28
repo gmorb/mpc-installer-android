@@ -80,10 +80,11 @@ func removeScript(tmp, settings string, all []RemovePlan) string {
 	var b strings.Builder
 	w := func(f string, a ...any) { fmt.Fprintf(&b, f+"\n", a...) }
 	w("T=%s; SET=%s; rc=0", shQuote(tmp), shQuote(settings))
-	w("SVC=acvs; systemctl cat acvs >/dev/null 2>&1 || ! systemctl cat inmusic-mpc >/dev/null 2>&1 || SVC=inmusic-mpc") // acvs on stock firmware, inmusic-mpc on Hakai
+	w("%s", svcLine)
+	w("%s", settleMPC)
 	w("systemctl stop $SVC")
-	w("i=0; while pidof MPC >/dev/null && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done")
-	w(`if pidof MPC >/dev/null; then echo "MPC did not stop: nothing was removed"; rc=3; fi`)
+	w("i=0; while %s && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done", mpcRuns)
+	w(`if ` + mpcRuns + `; then echo "MPC did not stop: nothing was removed"; rc=3; fi`)
 	if len(plans) > 0 {
 		pluginsPart(w, plans)
 	}
@@ -94,6 +95,7 @@ func removeScript(tmp, settings string, all []RemovePlan) string {
 			shQuote("Removed the addin "+p.Folder), shQuote("removing the addin "+p.Folder+" failed"))
 		w(`fi`)
 	}
+	w("%s", emptyImageCache)
 	w("systemctl start $SVC")
 	w(`rm -rf "$T"`)
 	w("exit $rc")
@@ -148,7 +150,7 @@ func pluginsPart(w func(string, ...any), plans []RemovePlan) {
 // RunRemove removes the plugins in plans from the device in one MPC stop and start.
 func RunRemove(dev *Device, plans []RemovePlan, j *Job, refresh func()) (err error) {
 	defer func() {
-		if err == nil && refresh != nil {
+		if refresh != nil {
 			refresh()
 		}
 		j.finish(err)

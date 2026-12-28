@@ -79,6 +79,9 @@ func cleanName(n string) (string, error) {
 	if n == "" || strings.HasPrefix(n, "/") || strings.Contains(n, "\\") || strings.ContainsRune(n, 0) {
 		return "", fmt.Errorf("unsafe path %q", n)
 	}
+	if strings.ContainsAny(n, "\n\r") {
+		return "", fmt.Errorf("unsafe path %q", n)
+	}
 	for _, seg := range strings.Split(n, "/") {
 		if seg == ".." || seg == "" {
 			return "", fmt.Errorf("unsafe path %q", n)
@@ -94,6 +97,53 @@ func symlinkOK(entry, target string) bool {
 	}
 	resolved := path.Clean(path.Join(path.Dir(entry), target))
 	return resolved != ".." && !strings.HasPrefix(resolved, "../")
+}
+
+// catalogLayout reports whether the zip is a release zip of the catalog (one top folder with install.sh and mpc-plugin.json, or a
+// bundle of such packages). Since November 2026 those carry a plugin.json in their plugin folder as well, so they must be told
+// apart from the SDK's zips first: they also install the older way, and say which files in the plugin's folder are the user's own.
+func catalogLayout(names map[string]*zip.File) bool {
+	for n := range names {
+		parts := strings.Split(n, "/")
+		if parts[len(parts)-1] == "mpc-plugin.json" && (len(parts) == 2 || len(parts) == 3) && names[parts[0]+"/install.sh"] != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// checkEntries refuses what a well-made zip never holds and a crafted one could use to write outside its folder: the same file
+// twice (one copy checked, the other installed), or a file whose folder is a symbolic link in the zip.
+func checkEntries(files []*zip.File) error {
+	seen, links := map[string]bool{}, map[string]bool{}
+	for _, f := range files {
+		n, err := cleanName(f.Name)
+		if err != nil {
+			return err
+		}
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		if seen[n] {
+			return fmt.Errorf("%s is in the zip twice", n)
+		}
+		seen[n] = true
+		if f.Mode()&fs.ModeSymlink != 0 {
+			links[n] = true
+		}
+	}
+	if len(links) == 0 {
+		return nil
+	}
+	for _, f := range files {
+		n, _ := cleanName(f.Name)
+		for i := 0; i < len(n); i++ {
+			if n[i] == '/' && links[n[:i]] {
+				return fmt.Errorf("%s is inside a folder that is a symbolic link: refusing", n)
+			}
+		}
+	}
+	return nil
 }
 
 func hasPluginJSON(names map[string]*zip.File) bool {
@@ -129,9 +179,14 @@ func OpenPackage(zipPath, source string) (*Package, error) {
 			names[n] = f
 		}
 	}
-	roots, err := findNative(zr.File) // plugins in MPC OS 3.10.1's format, wherever they are in the zip
-	if err != nil {
+	if err := checkEntries(zr.File); err != nil {
 		return nil, err
+	}
+	var roots []nativeRoot
+	if !catalogLayout(names) {
+		if roots, err = findNative(zr.File); err != nil { // plugins in MPC OS 3.10.1's format, wherever they are in the zip
+			return nil, err
+		}
 	}
 	names = map[string]*zip.File{}
 	for _, f := range zr.File {

@@ -12,6 +12,7 @@ import (
 type remembered struct {
 	Host     string `json:"host"`
 	Password string `json:"password"`
+	Key      string `json:"key,omitempty"` // the device's SSH key (its fingerprint): the password is only sent to a device that has it
 }
 
 func rememberPath() (string, error) {

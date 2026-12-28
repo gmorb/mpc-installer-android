@@ -93,13 +93,15 @@ func registerScript(tmp, settings, roots string) string {
 	var b strings.Builder
 	w := func(f string, a ...any) { fmt.Fprintf(&b, f+"\n", a...) }
 	w("T=%s; rc=0", shQuote(tmp))
-	w("SVC=acvs; systemctl cat acvs >/dev/null 2>&1 || ! systemctl cat inmusic-mpc >/dev/null 2>&1 || SVC=inmusic-mpc") // acvs on stock firmware, inmusic-mpc on Hakai
+	w("%s", svcLine)
+	w("%s", settleMPC)
 	w("systemctl stop $SVC")
-	w("i=0; while pidof MPC >/dev/null && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done")
-	w(`if pidof MPC >/dev/null; then echo "MPC did not stop: nothing was changed"; rc=3; fi`)
+	w("i=0; while %s && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done", mpcRuns)
+	w(`if ` + mpcRuns + `; then echo "MPC did not stop: nothing was changed"; rc=3; fi`)
 	w(`if [ $rc = 0 ]; then`)
 	w(`  (cd "$T" && MPC_SETTINGS=%s sh sync.sh -y -n%s) || rc=$?`, shQuote(settings), roots)
 	w(`fi`)
+	w("%s", emptyImageCache)
 	w("systemctl start $SVC")
 	w(`rm -rf "$T"`)
 	w("exit $rc")

@@ -12,6 +12,7 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -64,6 +65,42 @@ type CatPlugin struct {
 	Featured    bool     `json:"featured"`
 	Repo        string   `json:"repo,omitempty"` // owner/name on GitHub
 	License     string   `json:"license,omitempty"`
+	MinOS       string   `json:"min_os,omitempty"`    // the oldest MPC OS its author supports ("3.10.1"); on a Sample-only plugin, MPC Sample firmware ("1.4")
+	Depends     []Dep    `json:"depends,omitempty"`   // other catalog plugins it needs
+	Conflicts   []string `json:"conflicts,omitempty"` // catalog ids it must not be installed beside
+	Added       string   `json:"added,omitempty"`     // the day it joined the catalog, "2026-12-27"
+	Updated     string   `json:"updated,omitempty"`   // the day of its newest release
+	Requires    string   `json:"requires,omitempty"`  // one line: ROMs, a network connection and the like
+}
+
+// Dep is a catalog plugin another one needs, with the version rules that must hold ([[">=", "1.2.0"]]).
+type Dep struct {
+	ID    string      `json:"id"`
+	Rules [][2]string `json:"rules,omitempty"`
+}
+
+// For returns the plugin with the zip that fits the connected device, or an error that says why it cannot go on it.
+func (c CatPlugin) For(i DeviceInfo) (CatPlugin, error) {
+	if c.MinOS != "" {
+		have := i.MPCVersion
+		if have == "" {
+			have = i.Firmware
+		}
+		var min []int
+		for _, p := range strings.Split(c.MinOS, ".") {
+			n, err := strconv.Atoi(p)
+			if err != nil {
+				min = nil
+				break
+			}
+			min = append(min, n)
+		}
+		onSample, forSample := i.Device == "mpc-sample", len(c.Devices) == 1 && c.Devices[0] == "mpc-sample" // each numbers its firmware its own way
+		if have != "" && len(min) > 0 && onSample == forSample && !versionAtLeast(have, min) {
+			return c, fmt.Errorf("%s needs %s %s or later, and this device has %s: update it first", c.Name, map[bool]string{true: "MPC Sample firmware", false: "MPC OS"}[forSample], c.MinOS, have)
+		}
+	}
+	return c.ForDevice(i.Arch, i.Device)
 }
 
 // ForDevice is ForArch for a device that is device ("mpc-sample" for the MPC Sample, "" for any other MPC), after refusing a
@@ -121,6 +158,9 @@ type rawCatalog struct {
 		Featured     bool     `json:"featured"`
 		Repo         string   `json:"repo"`
 		License      string   `json:"license"`
+		MinOS        string   `json:"min_os"`
+		Added        string   `json:"added"`
+		Updated      string   `json:"updated"`
 		Versions     []struct {
 			Version  string           `json:"version"`
 			Size     int64            `json:"size"`
@@ -137,7 +177,10 @@ type rawCatalog struct {
 			VST2     *struct {
 				Folder string `json:"folder"`
 			} `json:"vst2"`
-			ParamCompat int `json:"param_compat"`
+			ParamCompat int      `json:"param_compat"`
+			Depends     []Dep    `json:"depends"`
+			Conflicts   []string `json:"conflicts"`
+			Requires    string   `json:"requires"`
 			Manifest    struct {
 				Skin     string   `json:"skin"`
 				UID      string   `json:"uid"`
@@ -190,7 +233,8 @@ func parseCatalog(data []byte) ([]CatPlugin, error) {
 			out = append(out, CatPlugin{ID: p.ID, Name: p.Name, Author: p.Author, Kind: p.Kind, Role: p.Role, Summary: p.Summary, Version: v.Version, Screenshot: shot,
 				Size: v.Size, SHA256: v.SHA256, URL: v.URL, Skin: v.Manifest.Skin, ParamCompat: v.ParamCompat, UID: v.Manifest.UID, UserData: v.Manifest.UserData, Defer: v.Defer,
 				OSCompat: v.OSCompat, OSWhy: v.OSWhy, MaxGlibc: v.MaxGlibc, Tested2x: tested2x, Gen2: a64 != nil, Aarch64: a64, Gen2Only: v.Gen2Only,
-				Devices: p.Devices, VerifiedOn: ver, VST2Folder: vf, Downloads: p.Downloads, Tier: p.Tier, Featured: p.Featured, Repo: repoOK(p.Repo), License: p.License})
+				Devices: p.Devices, VerifiedOn: ver, VST2Folder: vf, Downloads: p.Downloads, Tier: p.Tier, Featured: p.Featured, Repo: repoOK(p.Repo), License: p.License,
+				MinOS: p.MinOS, Depends: v.Depends, Conflicts: v.Conflicts, Added: p.Added, Updated: p.Updated, Requires: v.Requires})
 			break
 		}
 	}
@@ -203,34 +247,74 @@ func isHTTPS(u string) bool {
 	return err == nil && p.Scheme == "https" && p.Host != ""
 }
 
-var httpClient = &http.Client{Timeout: 20 * time.Minute}
+// onlyHTTPS: a redirect from https to plain http would let anyone on the network answer in the server's place.
+func onlyHTTPS(req *http.Request, via []*http.Request) error {
+	if req.URL.Scheme != "https" && via[0].URL.Scheme == "https" {
+		return errors.New("redirected to an address that is not https")
+	}
+	if len(via) >= 10 {
+		return errors.New("too many redirects")
+	}
+	return nil
+}
+
+var httpClient = &http.Client{Timeout: 20 * time.Minute, CheckRedirect: onlyHTTPS}
+
+// catalogClient reads the catalog: a few MB, so a connection that hangs is given up on.
+var catalogClient = &http.Client{Timeout: 90 * time.Second, CheckRedirect: onlyHTTPS}
+
+// maxCatalog is far above the catalog's size, which grows with every plugin (it lists every version of each).
+const maxCatalog = 128 << 20
+
+var errNotModified = errors.New("not modified")
 
 func FetchCatalog(u string) ([]CatPlugin, error) {
-	c, err := fetchCatalog(u)
-	if err != nil {
-		if old, ok := fallbackCatalogURLs[u]; ok {
-			if c2, err2 := fetchCatalog(old); err2 == nil {
-				return c2, nil
-			}
-		}
-	}
+	c, _, err := FetchCatalogIf(u, "")
 	return c, err
 }
 
-func fetchCatalog(u string) ([]CatPlugin, error) {
-	resp, err := http.Get(u) //nolint:gosec // the catalog address is the app's own setting
+// FetchCatalogIf reads the catalog, unless it is still the one etag names (errNotModified: nothing was downloaded). It returns the
+// new etag.
+func FetchCatalogIf(u, etag string) ([]CatPlugin, string, error) {
+	c, tag, err := fetchCatalog(u, etag)
+	if err != nil && err != errNotModified {
+		if old, ok := fallbackCatalogURLs[u]; ok {
+			if c2, _, err2 := fetchCatalog(old, ""); err2 == nil {
+				return c2, "", nil
+			}
+		}
+	}
+	return c, tag, err
+}
+
+func fetchCatalog(u, etag string) ([]CatPlugin, string, error) {
+	req, err := http.NewRequest(http.MethodGet, u, nil)
 	if err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+	resp, err := catalogClient.Do(req)
+	if err != nil {
+		return nil, "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified && etag != "" {
+		return nil, etag, errNotModified
+	}
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("catalog: HTTP %d", resp.StatusCode)
+		return nil, "", fmt.Errorf("catalog: HTTP %d", resp.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxCatalog+1))
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return parseCatalog(data)
+	if len(data) > maxCatalog {
+		return nil, "", errors.New("it is larger than this version of the app can read: update the app")
+	}
+	c, err := parseCatalog(data)
+	return c, resp.Header.Get("ETag"), err
 }
 
 // Download fetches a release zip over https into dest and checks it against the catalog's sha256 and size; a mismatch removes it.

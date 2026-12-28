@@ -57,6 +57,7 @@ type DeviceInfo struct {
 	Store       map[string]string            `json:"store"`      // plugin id -> version recorded by this app or mpc-store.sh, in the internal drive
 	MPCVersion  string                       `json:"mpcVersion"` // what the running MPC app says it is ("3.10.1.21"), empty when it is not running
 	Firmware    string                       `json:"firmware"`
+	Plugins310  string                       `json:"switch"`   // MPC's Enhancements and External Plugin Support switches: "on", "off", or "" when its settings do not say
 	Device      string                       `json:"device"`   // "mpc-sample" on the MPC Sample (its settings file is "MPC Sample.settings"), "" on other MPCs
 	Native      bool                         `json:"native"`   // MPC OS 3.10.1 or later: it loads plugins from a VST2 Plugins folder by itself (native.go)
 	VDrives     []VDrive                     `json:"vdrives"`  // drives a VST2 Plugins folder can be on, with or without one yet
@@ -261,6 +262,19 @@ func authMethods(password string) []ssh.AuthMethod {
 // Dial connects and reads what the app needs to know about the device. The host key is not remembered between runs: the
 // fingerprint is shown so it can be compared, and nothing about the device is written to disk.
 func Dial(host, password string, cfg Config) (*Device, error) {
+	return DialKnown(host, password, "", cfg)
+}
+
+// KeyChanged: the device at the address has another key than the one remembered for it. Nothing was sent to it, the password least
+// of all. An MPC gets a new key when its OS is reinstalled (and may when it is updated), so the person can accept it.
+type KeyChanged struct{ Host, Old, New string }
+
+func (e *KeyChanged) Error() string {
+	return fmt.Sprintf("the device at %s is not the one you saved: its key is %s, it was %s. The password was not sent", e.Host, e.New, e.Old)
+}
+
+// DialKnown is Dial for a device whose key is remembered (known, "" when it is not).
+func DialKnown(host, password, known string, cfg Config) (*Device, error) {
 	if !validHost(host) {
 		return nil, errors.New("use the address as numbers and dots (or a host name)")
 	}
@@ -270,9 +284,17 @@ func Dial(host, password string, cfg Config) (*Device, error) {
 	var fp string
 	conf := &ssh.ClientConfig{
 		User: cfg.User, Auth: auth, Timeout: 10 * time.Second,
-		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error { fp = ssh.FingerprintSHA256(key); return nil },
+		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+			if fp = ssh.FingerprintSHA256(key); known != "" && fp != known {
+				return errors.New("another key")
+			}
+			return nil
+		},
 	}
 	c, err := ssh.Dial("tcp", net.JoinHostPort(host, cfg.Port), conf)
+	if err != nil && known != "" && fp != "" && fp != known {
+		return nil, &KeyChanged{Host: host, Old: known, New: fp}
+	}
 	if err != nil {
 		if len(auth) == 0 && strings.Contains(err.Error(), "unable to authenticate") {
 			return nil, errors.New("enter the device's password (no SSH key was found on this computer)")
@@ -326,7 +348,6 @@ func (w *lineWriter) flush() {
 	w.buf = nil
 }
 
-// Run executes cmd on the device; stdout and stderr lines go to onLine. It returns the exit status.
 // reconnect replaces a dropped SSH connection with a new one to the same device, after checking that it presents the same
 // host key (a phone that changed networks must not end up talking to something else at that address). It keeps trying for
 // reconnectFor, since the MPC's Wi-Fi can take a little while to come back after MPC restarts.
@@ -388,6 +409,7 @@ func connectionLost(err error) bool {
 		strings.Contains(err.Error(), "connection") || strings.Contains(err.Error(), "broken pipe")
 }
 
+// Run executes cmd on the device; stdout and stderr lines go to onLine. It returns the exit status.
 func (d *Device) Run(cmd string, stdin io.Reader, onLine func(string)) (int, error) {
 	c := d.conn()
 	var s *ssh.Session
@@ -434,7 +456,19 @@ func (d *Device) Run(cmd string, stdin io.Reader, onLine func(string)) (int, err
 	return 0, nil
 }
 
+// readInfo reads what is on the device into d.Info.
 func (d *Device) readInfo(host, fp string) error {
+	info, err := d.scan(host, fp)
+	if err != nil {
+		return err
+	}
+	d.Info = info
+	return nil
+}
+
+// scan reads what is on the device. It can take a while (a reconnect after MPC restarted), so callers that hold a lock the page's
+// requests need scan first and set Info after.
+func (d *Device) scan(host, fp string) (DeviceInfo, error) {
 	script := fmt.Sprintf(`S=%s
 TAB=$(printf '\t')
 echo "arch=$(uname -m)"; echo "uid=$(id -u)"; echo "synths=$S"
@@ -505,7 +539,12 @@ for v in %s; do
   done
 done
 SET=$(ls %s 2>/dev/null | head -n 1)
-if [ -n "$SET" ]; then sed -n 's/.*<Location>\(.*\)<\/Location>.*/loc=\1/p' "$SET"; fi
+if [ -n "$SET" ]; then
+  sed -n 's/.*<Location>\(.*\)<\/Location>.*/loc=\1/p' "$SET"
+  if grep -q 'Enhancements.VST2Support"' "$SET"; then   # MPC OS 3.10.1+: both switches must be on for MPC to load plugins
+    if grep -q 'Enhancements.VST2Support" val="1"' "$SET" && ! grep -q 'Enhancements.Enabled" val="0"' "$SET"; then echo switch=on; else echo switch=off; fi
+  fi
+fi
 mval() { sed -n "s/^$1=//p" "$2" | head -n 1 | sed -e 's/^"\([^"]*\)".*/\1/;t' -e "s/^'\\([^']*\\)'.*/\\1/;t" -e 's/[[:space:]]*#.*//'; }
 for d in %s/*/; do
   f="${d}addin.manifest"; [ -f "$f" ] || continue
@@ -519,7 +558,7 @@ true`, shQuote(d.cfg.SynthsDir), d.cfg.SettingsGlob, shQuote(d.cfg.RemoteTmp), d
 	var mu sync.Mutex
 	code, err := d.Run(script, nil, func(l string) { mu.Lock(); lines = append(lines, l); mu.Unlock() })
 	if err != nil || code != 0 {
-		return fmt.Errorf("the device did not answer a basic command (%v, status %d)", err, code)
+		return info, fmt.Errorf("the device did not answer a basic command (%v, status %d)", err, code)
 	}
 	var cands []Root
 	var plugs []DevPlugin
@@ -560,6 +599,8 @@ true`, shQuote(d.cfg.SynthsDir), d.cfg.SettingsGlob, shQuote(d.cfg.RemoteTmp), d
 			if len(f) >= 4 {
 				info.VPlugins = append(info.VPlugins, VPlugin{Drive: f[0], Folder: f[1], Name: f[2], Version: f[3]})
 			}
+		case "switch":
+			info.Plugins310 = strings.TrimSpace(v)
 		case "loc":
 			locs = append(locs, strings.TrimRight(v, "/"))
 		case "root":
@@ -653,8 +694,7 @@ true`, shQuote(d.cfg.SynthsDir), d.cfg.SettingsGlob, shQuote(d.cfg.RemoteTmp), d
 	if info.VPlugins == nil {
 		info.VPlugins = []VPlugin{}
 	}
-	d.Info = info
-	return nil
+	return info, nil
 }
 
 // MakeRoot creates a Synths folder at the top of a drive the last scan listed in Info.Drives, then scans again so the

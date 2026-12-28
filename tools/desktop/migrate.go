@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -204,6 +205,10 @@ chmod 755 "$T/$N/$R"
 	code, err = dev.Run(vars+`set -e
 rm -rf "$T/.old"; if [ -e "$V/$N" ]; then mv "$V/$N" "$T/.old"; fi
 mv "$T/$N" "$V/$N"
+for f in "$V/$N"/Presets/*.xpl; do   # preset files name the plugin by its old place
+  [ -f "$f" ] || continue
+  if sed `+q("s|"+sedPattern(xmlText(old))+"|"+sedReplacement(xmlText(vst+"/"+name))+"|g")+` "$f" > "$T/preset"; then cat "$T/preset" > "$f"; fi
+done
 rm -rf "$T"; sync`, nil, func(l string) { out = append(out, l) })
 	if err != nil || code != 0 {
 		dev.Run(vars+`if [ ! -e "$V/$N" ] && [ -e "$T/.old" ]; then mv "$T/.old" "$V/$N"; fi; rm -rf "$T"`, nil, nil)
@@ -211,6 +216,12 @@ rm -rf "$T"; sync`, nil, func(l string) { out = append(out, l) })
 	}
 	return name, nil
 }
+
+func sedPattern(s string) string {
+	return regexp.MustCompile(`[][\\.*^$|]`).ReplaceAllString(s, `\$0`)
+}
+
+func sedReplacement(s string) string { return regexp.MustCompile(`[\\&|]`).ReplaceAllString(s, `\$0`) }
 
 // RunMigrateCleanup deletes old Synths copies after they were moved. Where the MPC has the old setup (MPC.settings, systemctl) the
 // usual removal runs, which also takes them out of MPC's old plugin list with one stop and start of MPC; otherwise the folders are

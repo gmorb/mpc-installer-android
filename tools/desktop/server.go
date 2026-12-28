@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,8 @@ type App struct {
 	uploads map[string]*Package
 	cat     []CatPlugin
 	catAt   time.Time
+	catTag  string     // the catalog's ETag, to ask only for a newer one
+	catMu   sync.Mutex // held while it is fetched
 	job     *Job
 	sig     signalsCache         // community counts (signals.go)
 	moved   map[string]DevPlugin // old Synths folders the last move put into VST2 Plugins: only these may be deleted by the cleanup
@@ -66,6 +69,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("/api/mkvst2", a.mkvst2)
 	mux.HandleFunc("/api/remember", a.remember)
 	mux.HandleFunc("/api/signals", a.signals)
+	mux.HandleFunc("/api/discover", a.discover)
 	mux.HandleFunc("/api/migrate", a.migrate)
 	mux.HandleFunc("/api/migrate/cleanup", a.migrateCleanup)
 	mux.HandleFunc("/api/migrate/delete", a.migrateDelete)
@@ -106,6 +110,27 @@ func (a *App) guard(next http.Handler) http.Handler {
 	})
 }
 
+// rescan reads the device again after a job. The scan can take a while (the connection may have to be made again after MPC
+// restarted), and the page asks for the job's log all the time, so it runs without holding the lock.
+func (a *App) rescan(dev *Device) {
+	info, err := dev.scan(dev.Info.Host, dev.Info.Fingerprint)
+	if err != nil {
+		return
+	}
+	a.mu.Lock()
+	dev.Info = info
+	a.mu.Unlock()
+}
+
+// jobRunning: caller holds a.mu.
+func (a *App) jobRunning() bool {
+	if a.job == nil {
+		return false
+	}
+	st, _, _, _ := a.job.snapshot(0)
+	return st == "running"
+}
+
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
@@ -140,6 +165,7 @@ func (a *App) state(w http.ResponseWriter, r *http.Request) {
 	for _, p := range a.uploads {
 		up = append(up, p)
 	}
+	sort.Slice(up, func(i, j int) bool { return up[i].Title+up[i].Handle < up[j].Title+up[j].Handle })
 	out := map[string]any{"connected": a.dev != nil, "uploads": up}
 	if a.dev != nil {
 		out["device"] = a.dev.Info
@@ -158,25 +184,48 @@ func (a *App) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Host, Password string
-		Remember       *bool // nil: leave what is saved alone; true: save these after connecting; false: forget
+		Remember       *bool  // nil: leave what is saved alone; true: save these after connecting; false: forget
+		Trust          string // the key the person accepted for this address after being told that it changed
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in); err != nil {
 		fail(w, 400, "bad request")
 		return
 	}
-	dev, err := Dial(strings.TrimSpace(in.Host), in.Password, a.cfg)
+	a.mu.Lock()
+	busy := a.jobRunning()
+	a.mu.Unlock()
+	if busy {
+		fail(w, 409, "the app is still working on the MPC: wait for it to finish")
+		return
+	}
+	known := in.Trust
+	if rm, ok := loadRemembered(); ok && known == "" && rm.Host == strings.TrimSpace(in.Host) {
+		known = rm.Key
+	}
+	dev, err := DialKnown(strings.TrimSpace(in.Host), in.Password, known, a.cfg)
+	var kc *KeyChanged
+	if errors.As(err, &kc) {
+		writeJSON(w, 409, map[string]any{"error": kc.Error(), "keyChanged": map[string]string{"host": kc.Host, "old": kc.Old, "new": kc.New}})
+		return
+	}
 	if err != nil {
 		fail(w, 400, err.Error())
 		return
 	}
 	if in.Remember != nil { // only details that worked are saved
 		if *in.Remember {
-			saveRemembered(remembered{Host: strings.TrimSpace(in.Host), Password: in.Password})
+			saveRemembered(remembered{Host: strings.TrimSpace(in.Host), Password: in.Password, Key: dev.Info.Fingerprint})
 		} else {
 			forgetRemembered()
 		}
 	}
 	a.mu.Lock()
+	if a.jobRunning() { // started while this was connecting
+		a.mu.Unlock()
+		dev.Close()
+		fail(w, 409, "the app is still working on the MPC: wait for it to finish")
+		return
+	}
 	if a.dev != nil {
 		a.dev.Close()
 	}
@@ -190,6 +239,11 @@ func (a *App) disconnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.mu.Lock()
+	if a.jobRunning() {
+		a.mu.Unlock()
+		fail(w, 409, "the app is still working on the MPC: wait for it to finish")
+		return
+	}
 	if a.dev != nil {
 		a.dev.Close()
 		a.dev = nil
@@ -198,18 +252,43 @@ func (a *App) disconnect(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
-func (a *App) catalog(w http.ResponseWriter, r *http.Request) {
+// freshCat makes sure the app has a catalog no older than maxAge. A copy it already has stays when the network is down.
+func (a *App) freshCat(maxAge time.Duration) error {
+	a.catMu.Lock() // one download at a time
+	defer a.catMu.Unlock()
 	a.mu.Lock()
-	if a.cat == nil || time.Since(a.catAt) > 10*time.Minute {
-		a.mu.Unlock()
-		cat, err := FetchCatalog(a.catalogURL)
-		if err != nil {
-			fail(w, 502, "cannot read the catalog: "+err.Error()+" (you can still install zips you have already downloaded)")
-			return
-		}
-		a.mu.Lock()
-		a.cat, a.catAt = cat, time.Now()
+	have, at, tag := a.cat != nil, a.catAt, a.catTag
+	a.mu.Unlock()
+	if have && time.Since(at) <= maxAge {
+		return nil
 	}
+	cat, tag, err := FetchCatalogIf(a.catalogURL, tag)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch {
+	case err == errNotModified && have:
+		a.catAt = time.Now()
+	case err != nil && have: // offline for a moment: the list it has is better than none
+	case err != nil:
+		return err
+	default:
+		a.cat, a.catAt, a.catTag = cat, time.Now(), tag
+	}
+	return nil
+}
+
+func (a *App) catalog(w http.ResponseWriter, r *http.Request) {
+	// ?fresh=1 is the Refresh button and the page's own check while it is open: at most once in 20 seconds, and nothing is
+	// downloaded when the catalog has not changed (its ETag)
+	maxAge := 10 * time.Minute
+	if r.URL.Query().Get("fresh") != "" {
+		maxAge = 20 * time.Second
+	}
+	if err := a.freshCat(maxAge); err != nil {
+		fail(w, 502, "cannot read the catalog: "+err.Error()+" (you can still install zips you have already downloaded)")
+		return
+	}
+	a.mu.Lock()
 	defer a.mu.Unlock()
 	where := map[string]DevPlugin{} // plugin folder -> where it is (the internal drive wins)
 	if a.dev != nil {
@@ -278,7 +357,7 @@ func (a *App) catalog(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, row{c, ok, at, iv, iv != "" && iv != c.Version})
 	}
-	writeJSON(w, 200, map[string]any{"plugins": rows})
+	writeJSON(w, 200, map[string]any{"plugins": rows, "at": a.catAt.Unix()})
 }
 
 func (a *App) upload(w http.ResponseWriter, r *http.Request) {
@@ -585,15 +664,7 @@ func (a *App) install(w http.ResponseWriter, r *http.Request) {
 		}
 		a.mu.Unlock()
 	}
-	refresh := func(dev *Device) func() {
-		return func() {
-			a.mu.Lock()
-			defer a.mu.Unlock()
-			if a.dev == dev {
-				dev.readInfo(dev.Info.Host, dev.Info.Fingerprint)
-			}
-		}
-	}
+	refresh := func(dev *Device) func() { return func() { a.rescan(dev) } }
 	if s.Method == "vst2" {
 		if s.Drive == "" {
 			fail(w, 400, "choose where to install first (step 3, Install to)")
@@ -697,17 +768,7 @@ func (a *App) classify() []knownPlugin {
 
 // ensureCat loads the catalog if it is not loaded yet, so plugins from it can be recognised; an offline catalog is not an error here.
 func (a *App) ensureCat() {
-	a.mu.Lock()
-	ok := a.cat != nil && time.Since(a.catAt) <= 10*time.Minute
-	a.mu.Unlock()
-	if ok {
-		return
-	}
-	if cat, err := FetchCatalog(a.catalogURL); err == nil {
-		a.mu.Lock()
-		a.cat, a.catAt = cat, time.Now()
-		a.mu.Unlock()
-	}
+	a.freshCat(10 * time.Minute)
 }
 
 func (a *App) devicePlugins(w http.ResponseWriter, r *http.Request) {
@@ -788,13 +849,7 @@ func (a *App) remove(w http.ResponseWriter, r *http.Request) {
 		j := &Job{ID: randHex(4), State: "running"}
 		a.job = j
 		dev := a.dev
-		go RunNativeRemove(dev, natives, j, func() {
-			a.mu.Lock()
-			defer a.mu.Unlock()
-			if a.dev == dev {
-				dev.readInfo(dev.Info.Host, dev.Info.Fingerprint)
-			}
-		}, in.Restart)
+		go RunNativeRemove(dev, natives, j, func() { a.rescan(dev) }, in.Restart)
 		writeJSON(w, 200, map[string]string{"job": j.ID})
 		return
 	}
@@ -833,11 +888,7 @@ func (a *App) remove(w http.ResponseWriter, r *http.Request) {
 	a.job = j
 	dev := a.dev
 	go RunRemove(dev, plans, j, func() {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.dev == dev {
-			dev.readInfo(dev.Info.Host, dev.Info.Fingerprint)
-		}
+		a.rescan(dev)
 	})
 	writeJSON(w, 200, map[string]string{"job": j.ID})
 }
@@ -898,11 +949,7 @@ func (a *App) register(w http.ResponseWriter, r *http.Request) {
 	a.job = j
 	dev := a.dev
 	go RunRegister(dev, j, func() {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.dev == dev {
-			dev.readInfo(dev.Info.Host, dev.Info.Fingerprint)
-		}
+		a.rescan(dev)
 	})
 	writeJSON(w, 200, map[string]string{"job": j.ID})
 }
@@ -1098,11 +1145,7 @@ func (a *App) patchRun(w http.ResponseWriter, r *http.Request) {
 	j := &Job{ID: randHex(4), State: "running"}
 	a.job = j
 	go RunPatch(dev, patch, script, in.Action, j, func() {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.dev == dev {
-			dev.readInfo(dev.Info.Host, dev.Info.Fingerprint)
-		}
+		a.rescan(dev)
 	})
 	writeJSON(w, 200, map[string]string{"job": j.ID})
 }
@@ -1178,7 +1221,6 @@ func (a *App) migrate(w http.ResponseWriter, r *http.Request) {
 	a.moved = map[string]DevPlugin{}
 	go RunMigrate(dev, drive, items, j, func() {
 		a.mu.Lock()
-		defer a.mu.Unlock()
 		for _, k := range j.okList() {
 			for _, it := range items {
 				if moveKey(it.Root, it.Folder) == k {
@@ -1186,9 +1228,8 @@ func (a *App) migrate(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		if a.dev == dev {
-			dev.readInfo(dev.Info.Host, dev.Info.Fingerprint)
-		}
+		a.mu.Unlock()
+		a.rescan(dev)
 	})
 	writeJSON(w, 200, map[string]string{"job": j.ID})
 }
@@ -1246,13 +1287,11 @@ func (a *App) migrateCleanup(w http.ResponseWriter, r *http.Request) {
 	dev := a.dev
 	go RunMigrateCleanup(dev, plans, j, func() {
 		a.mu.Lock()
-		defer a.mu.Unlock()
 		for _, p := range plans {
 			delete(a.moved, p.Root+"\x00"+p.Folder)
 		}
-		if a.dev == dev {
-			dev.readInfo(dev.Info.Host, dev.Info.Fingerprint)
-		}
+		a.mu.Unlock()
+		a.rescan(dev)
 	})
 	writeJSON(w, 200, map[string]string{"job": j.ID})
 }
@@ -1311,11 +1350,7 @@ func (a *App) migrateDelete(w http.ResponseWriter, r *http.Request) {
 	a.job = j
 	dev := a.dev
 	go RunMigrateCleanup(dev, plans, j, func() {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.dev == dev {
-			dev.readInfo(dev.Info.Host, dev.Info.Fingerprint)
-		}
+		a.rescan(dev)
 	})
 	writeJSON(w, 200, map[string]string{"job": j.ID})
 }

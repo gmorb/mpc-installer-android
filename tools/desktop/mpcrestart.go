@@ -20,8 +20,25 @@ var (
 	pollPause   = 3 * time.Second
 )
 
-// svcLine picks MPC's service: acvs on stock firmware, inmusic-mpc on Hakai.
-const svcLine = "SVC=acvs; systemctl cat acvs >/dev/null 2>&1 || ! systemctl cat inmusic-mpc >/dev/null 2>&1 || SVC=inmusic-mpc"
+// svcLine picks MPC's service: ac50 on the MPC Sample, acvs on the other MPCs and the Force, inmusic-mpc on Hakai.
+const svcLine = "SVC=acvs; if systemctl cat ac50 >/dev/null 2>&1; then SVC=ac50; elif ! systemctl cat acvs >/dev/null 2>&1 && systemctl cat inmusic-mpc >/dev/null 2>&1; then SVC=inmusic-mpc; fi"
+
+// mpcRuns: is MPC's program running? On the MPC Sample it is called "MPC Sample". mpcPids prints its process numbers.
+const (
+	mpcRuns = `{ pidof MPC || pidof 'MPC Sample'; } >/dev/null 2>&1`
+	mpcPids = `pidof MPC || pidof 'MPC Sample'`
+)
+
+// settleMPC waits, up to 30 s, until MPC can be stopped cleanly. MPC OS 3.11 writes a file as it starts and removes it when it quits
+// in good order. Stopped in the first second or two, before it handles the signal, it is killed outright; at its next start it
+// takes that for a crash and turns Enhancements off, and with them External Plugin Support: every plugin is gone from the browser
+// until it is turned on again. (Found and worked around by open-mpc's Plugin Manager, 2026-12-18; same method here: bit 15 of
+// SigCgt in /proc/<pid>/status is SIGTERM, read from the last four hex digits because BusyBox sh does 32-bit sums.)
+const settleMPC = `w=0; for p in $({ pidof MPC; pidof 'MPC Sample'; } 2>/dev/null); do i=0; while [ $i -lt 30 ] && [ -r /proc/$p/status ]; do m=$(sed -n 's/^SigCgt:[[:space:]]*//p' /proc/$p/status 2>/dev/null); m=${m#"${m%????}"}; [ $(( 0x${m:-0} & 0x4000 )) = 0 ] || break; [ $w = 1 ] || echo "Waiting for MPC to finish starting"; w=1; sleep 1; i=$((i + 1)); done; done`
+
+// emptyImageCache deletes the skin images MPC has drawn, which it never does itself: on some units they pile up on the internal
+// drive (1.5 GB seen on a Key 37 with 3.11). Only while MPC is stopped.
+const emptyImageCache = `pidof MPC >/dev/null 2>&1 || rm -f /var/volatile/tmp/filmstrips/temp_*.img /var/tmp/filmstrips/temp_*.img 2>/dev/null`
 
 // RunToEnd runs a script that stops and starts MPC so that it runs to the end on the device whatever happens to the connection:
 // it runs in the background with its output going to a log file on the device, which is streamed back while the connection
@@ -75,9 +92,9 @@ func (d *Device) RunToEnd(script string, onLine func(string), note func(string, 
 func RestartMPC(dev *Device, j *Job) {
 	j.log("Restarting MPC (unsaved work in the open project is lost)")
 	var before []string
-	dev.Run("pidof MPC", nil, func(l string) { before = append(before, l) })
+	dev.Run(mpcPids, nil, func(l string) { before = append(before, l) })
 	// --no-block: systemd restarts MPC even if this connection is gone a moment later
-	code, err := dev.Run(svcLine+"; systemctl --no-block restart $SVC", nil, func(l string) { j.log("  %s", l) })
+	code, err := dev.Run(svcLine+"\n"+settleMPC+"\nsystemctl --no-block restart $SVC", nil, func(l string) { j.log("  %s", l) })
 	if err != nil || code != 0 {
 		j.log("MPC could not be restarted from here (status %d %v): restart it on the MPC.", code, err)
 		return
@@ -86,7 +103,7 @@ func RestartMPC(dev *Device, j *Job) {
 	for until := time.Now().Add(restartWait); time.Now().Before(until); {
 		time.Sleep(pollPause)
 		var now []string
-		c, e := dev.Run("pidof MPC", nil, func(l string) { now = append(now, l) })
+		c, e := dev.Run(mpcPids, nil, func(l string) { now = append(now, l) })
 		if e == nil && c == 0 && len(now) > 0 && strings.Join(now, " ") != old {
 			j.log("MPC is running again.")
 			return

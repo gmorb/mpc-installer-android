@@ -27,6 +27,8 @@ func TestOldSynthsPluginsMoveToVST2Plugins(t *testing.T) {
 	acid := oldPlugin(t, fd, internal, "Acid", "41634964", 0x28)
 	wrong := oldPlugin(t, fd, internal, "Big", "42696721", 0xB7) // a 64-bit library on this 32-bit MPC
 	writeSettings(fd, []string{internal}, entry("Acid", acid+"/lib/acid.so", "41634964"), entry("Big", wrong+"/lib/big.so", "42696721"))
+	os.MkdirAll(filepath.Join(acid, "Presets"), 0o755) // presets name the plugin's library by its place, which changes with the move
+	os.WriteFile(filepath.Join(acid, "Presets", "001-Init.xpl"), []byte(`<p file="`+acid+`/lib/acid.so"/>`), 0o644)
 	os.MkdirAll(filepath.Join(usb, VST2Dir), 0o755)
 	d, err := Dial("127.0.0.1", "secret", cfg)
 	if err != nil {
@@ -51,6 +53,9 @@ func TestOldSynthsPluginsMoveToVST2Plugins(t *testing.T) {
 		t.Fatalf("only Acid is reported as moved: %v", j.okList())
 	}
 	nd := filepath.Join(usb, VST2Dir, "me - VST - Acid")
+	if b, _ := os.ReadFile(filepath.Join(nd, "Presets", "001-Init.xpl")); string(b) != `<p file="`+nd+`/lib/acid.so"/>` {
+		t.Errorf("the preset still points to the old place: %s", b)
+	}
 	b, err := os.ReadFile(filepath.Join(nd, "plugin.json"))
 	if err != nil {
 		t.Fatal(err, log)
