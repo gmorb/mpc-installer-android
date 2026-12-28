@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
     private TextView status;
     private volatile Process server;
     private volatile boolean ready;
+    private int ownPort = -1; // the port the installer's page is on
     private ValueCallback<Uri[]> pendingFiles;
     private final StringBuilder log = new StringBuilder();
 
@@ -95,7 +96,7 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                if (url.startsWith(LOCAL)) return false;
+                if (isOwnPage(url)) return false;
                 openOutside(url); // guides on GitHub and the like: the phone's browser, not this window
                 return true;
             }
@@ -311,6 +312,7 @@ public class MainActivity extends Activity {
                                 public void run() {
                                     statusScroll.setVisibility(View.GONE);
                                     web.setVisibility(View.VISIBLE);
+                                    ownPort = Uri.parse(link).getPort();
                                     web.loadUrl(link);
                                 }
                             });
@@ -387,7 +389,16 @@ public class MainActivity extends Activity {
         return b.toString();
     }
 
+    /** Only the installer's own page may load in this window (it has the MPCApp bridge): this exact address, not one that looks like it. */
+    private boolean isOwnPage(String url) {
+        Uri u = Uri.parse(url);
+        return "http".equals(u.getScheme()) && u.getUserInfo() == null && "127.0.0.1".equals(u.getHost()) && u.getPort() == ownPort;
+    }
+
+    /** Web links open in the phone's browser; any other kind of link (intent:, file: and so on) is ignored. */
     private void openOutside(String url) {
+        String scheme = Uri.parse(url).getScheme();
+        if (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme)) return;
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (ActivityNotFoundException ignored) {
@@ -440,10 +451,20 @@ public class MainActivity extends Activity {
     }
 
     private void handleBack() {
-        if (web.getVisibility() == View.VISIBLE && web.canGoBack()) {
-            web.goBack();
+        if (web.getVisibility() != View.VISIBLE) {
+            askQuit();
             return;
         }
+        // whatever is open on the page closes first: a plugin's details, a question
+        web.evaluateJavascript("!!(window.mpcBack && window.mpcBack())", new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String closed) {
+                if (!"true".equals(closed) && !isFinishing() && !isDestroyed()) askQuit();
+            }
+        });
+    }
+
+    private void askQuit() {
         new AlertDialog.Builder(this)
                 .setMessage("Quit the MPC installer? An install that is still running stops.")
                 .setPositiveButton("Quit", new DialogInterface.OnClickListener() {

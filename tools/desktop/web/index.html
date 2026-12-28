@@ -448,6 +448,19 @@ dialog.sheet::backdrop { background:rgb(8 8 10 / .72); backdrop-filter:blur(6px)
 .fixbox ul.fixes { margin:6px 0 0; padding:0 0 0 18px; list-style:disc; background:none; box-shadow:none; border:0; max-height:none; overflow:visible; }
 .fixbox ul.fixes li:hover { background:none; }
 .fixbox ul.fixes li { display:list-item; margin:3px 0; padding:0; border:0; background:none; box-shadow:none; min-height:0; color:var(--ink-2); line-height:1.45; overflow-wrap:anywhere; }
+/* ---- 1.9.0 ---- */
+.findbox { grid-column:1 / -1; }
+#conn .findbox > button { width:100%; }
+.tag { white-space:normal; max-width:100%; }
+ul.list li.cat .t { min-width:0; }
+.devsum .note.warn { margin:14px 0 0; }
+#found { display:grid; gap:8px; } #found:not(:empty) { margin-top:8px; } #found .small { margin:0; }
+#conn .foundmpc { display:grid; justify-items:start; gap:2px; width:100%; text-align:left; padding:10px 16px; }
+.tag.new { color:#0b5a3a; background:#cdf3df; border-color:transparent; }
+:root[data-theme=dark] .tag.new { color:#8ff0bf; background:#0f3324; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]):not([data-sys=light]) .tag.new { color:#8ff0bf; background:#0f3324; } }
+:root:not([data-theme=light])[data-sys=dark] .tag.new { color:#8ff0bf; background:#0f3324; }
+.note.warn { border-left:3px solid var(--accent); }
 </style>
 </head>
 <body>
@@ -466,9 +479,10 @@ dialog.sheet::backdrop { background:rgb(8 8 10 / .72); backdrop-filter:blur(6px)
 <section id="s1" class="step" data-state="current">
   <span class="pad" aria-hidden="true">1</span>
   <h2>Connect to your MPC</h2>
-  <p class="sub">On MPC OS 3.10.1 or later, turn on developer mode, which starts the MPC's SSH server: Preferences, Info, then tap the version 3 times, the serial number twice and the firmware version once. Older MPCs need a modded unit with root SSH. Find the IP address in the MPC's network settings or in your router.</p>
+  <p class="sub">On MPC OS 3.10.1 or later, turn on developer mode, which starts the MPC's SSH server: Preferences, Info, then tap the version 3 times, the serial number twice and the firmware version once. Older MPCs need a modded unit with root SSH. Your phone must be on the same Wi-Fi.</p>
   <p class="note"><b>Use at your own risk.</b> Plugins are community-made and run as root on your device. They can crash MPC or lose unsaved work, and at worst the device may need its OS reinstalled. Save your project and back up first. Not affiliated with Akai Professional.</p>
   <form id="conn" class="row" autocomplete="off">
+    <div class="findbox"><button type="button" id="find">Find my MPC on this Wi-Fi</button><div id="found" role="status" aria-live="polite"></div></div>
     <label class="f">IP address<input id="host" type="text" inputmode="decimal" placeholder="192.168.1.20" spellcheck="false" required></label>
     <label class="f">Password<input id="pw" type="password" placeholder="Leave empty if there is none"></label>
     <button class="primary" id="connect" type="submit">Connect</button>
@@ -494,7 +508,8 @@ dialog.sheet::backdrop { background:rgb(8 8 10 / .72); backdrop-filter:blur(6px)
     <label class="f">Show<select id="f-show"></select></label>
     <label class="f">Sort by<select id="f-sort"></select></label>
   </div>
-  <div class="catbar"><span id="catcount" aria-live="polite"></span><button class="linkbtn" type="button" id="resetf" hidden>Clear filters</button><label><input type="checkbox" id="banners"> Show banners</label></div>
+  <p class="msg" id="catmsg" role="status" aria-live="polite"></p>
+  <div class="catbar"><span id="catcount" aria-live="polite"></span><button class="linkbtn" type="button" id="tickupd" hidden></button><button class="linkbtn" type="button" id="catref">Refresh</button><button class="linkbtn" type="button" id="resetf" hidden>Clear filters</button><label><input type="checkbox" id="banners"> Show banners</label></div>
   <ul class="list scroll" id="cat" aria-label="Catalog plugins"><li class="small">Getting the catalog…</li></ul>
   <p class="listfoot" id="catfoot" hidden><span id="catmore"></span><button class="linkbtn" type="button" id="cattop" hidden>Back to top</button></p>
   <div class="drop" id="drop" tabindex="0" role="button" aria-label="Add plugin zip files">Add plugin zips<small>Drop them here, or tap to choose files</small>
@@ -608,7 +623,7 @@ function text(el, s) { el.textContent = s; }
 function api(path, body, raw) {
   var o = { headers: { "X-MPC-Token": T } };
   if (body !== undefined) { o.method = "POST"; if (raw) o.body = body; else { o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(body); } }
-  return fetch(path, o).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ("HTTP " + r.status)); return j; }); });
+  return fetch(path, o).then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j.error || ("HTTP " + r.status)); e.info = j; throw e; } return j; }); });
 }
 function msg(el, s, cls) { text(el, s || ""); el.className = "msg" + (cls ? " " + cls : ""); }
 function gb(kb) { return kb >= 1048576 ? (kb / 1048576).toFixed(1) + " GB" : Math.round(kb / 1024) + " MB"; }
@@ -634,6 +649,11 @@ function drawDevSum(info, n, places) {
   }
   row("Device key", info.fingerprint, "fp");
   box.appendChild(dl);
+  if (info.native && info["switch"] === "off") {
+    var sw = el("p", "note warn"); sw.appendChild(el("b", null, "Plugins look switched off on this MPC. "));
+    sw.appendChild(document.createTextNode("You can install them, but they will not show up until you turn them on: on the MPC, open Preferences, Enhancements (Beta), and switch on Enable Enhancements and External Plugin Support. MPC 3.11 switches this off by itself after a crash."));
+    box.appendChild(sw);
+  }
   if (probs().length) box.appendChild(el("p", "bad", "Cannot install here: " + probs().join("; ") + "."));
 }
 function probs() { return S.method === "vst2" ? S.nprob : S.problems; }
@@ -740,12 +760,12 @@ function untickInstalled() {
   if (a.done) { a.ups.forEach(function (h) { S.pickUp[h] = false; }); drawUps(); }
 }
 function loadCatalog() {
-  return api("/api/catalog").then(function (j) { S.cat = j.plugins; untickInstalled(); buildTools(); drawCat(); refresh(); if (!S.sigOK) loadSignals(); }).catch(function (e) {
+  return api("/api/catalog").then(function (j) { S.cat = j.plugins; S.catAt = j.at; S.checked = Date.now(); untickInstalled(); buildTools(); drawCat(); refresh(); if (!S.sigOK) loadSignals(); }).catch(function (e) {
     S.cat = []; var ul = $("cat"); ul.textContent = ""; var li = el("li", "small", e.message); ul.appendChild(li);
   });
 }
-var SHOWS = { "": "All plugins", "new": "Not on the device yet", "on": "Already on the device", "upd": "Updates available", "sel": "Only the ones I ticked" };
-var SORTS = { rec: "Recommended", working: "Most reported working", liked: "Most liked", dl: "Most downloaded", name: "Name", dev: "Developer", kind: "Kind", size: "Smallest download" };
+var SHOWS = { "": "All plugins", "week": "New this week", "weekup": "New or updated this week", "new": "Not on the device yet", "on": "Already on the device", "upd": "Updates available", "sel": "Only the ones I ticked" };
+var SORTS = { rec: "Recommended", working: "Most reported working", liked: "Most liked", dl: "Most downloaded", added: "Newest in the catalog", updated: "Recently updated", name: "Name", dev: "Developer", kind: "Kind", size: "Smallest download" };
 /* Community counts (the catalog's service: people who report a plugin working, likes). Recommended ranks as the catalog site does:
    featured first, then verification (Verified 3) plus the community (each person reporting the newest version working 1, an older
    one 0.25, each like 0.1), then downloads. Without counts it falls back to verification and downloads. */
@@ -756,7 +776,68 @@ function recScore(p) {
   return (p.tier === "verified" ? 3 : 0) + now + Math.max(0, all - now) * 0.25 + (s2.likes || 0) * 0.1;
 }
 function loadSignals() {
-  api("/api/signals").then(function (j) { S.sig = j.counts || {}; S.sigOK = !!j.ok; drawPlat(); drawKindTabs(); drawCat(); }).catch(function () {});
+  api("/api/signals").then(function (j) { S.sig = j.counts || {}; S.sigOK = !!j.ok; keepPlace(function () { drawPlat(); drawKindTabs(); drawCat(); }); }).catch(function () {});
+}
+/* What is new: a plugin that joined the catalog in the last seven days, one whose newest release is that recent, and a developer all of
+   whose plugins are. The catalog gives plain days, so days are compared. */
+function weekAgo() { return new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10); }
+function isNew(p) { return !!p.added && p.added >= weekAgo(); }
+function isUpdated(p) { return !isNew(p) && !!p.updated && p.updated >= weekAgo(); }
+function newDevs() {
+  var first = {}; S.cat.forEach(function (p) { var a = p.added || "0"; if (!first[p.author] || a < first[p.author]) first[p.author] = a; });
+  S.firstBy = first;
+}
+function isNewDev(p) { return !!S.firstBy && S.firstBy[p.author] >= weekAgo(); }
+/* The list keeps itself up to date while the app is open: a check every five minutes and whenever you come back to the app. Nothing is
+   downloaded when nothing changed. A change is worked in without losing your place, your ticks or your filters. */
+var CHECK_EVERY = 5 * 60e3;
+function refreshCatalog(byHand) {
+  if (S.running || S.checking || (!byHand && !S.cat.length)) return;
+  S.checking = true; S.checked = Date.now(); $("catref").disabled = true; if (byHand) msg($("catmsg"), "Checking the catalog…");
+  api("/api/catalog?fresh=1").then(function (j) {
+    var was = {}, add = [], up = [], devs = {}; S.cat.forEach(function (p) { was[p.id] = p; devs[p.author] = 1; });
+    j.plugins.forEach(function (p) { if (!was[p.id]) add.push(p); else if (was[p.id].version !== p.version) up.push(p); });
+    var changed = add.length || up.length || j.plugins.length !== S.cat.length, had = S.cat.length > 0;
+    S.cat = j.plugins; S.catAt = j.at;
+    if (changed || !had) keepPlace(function () { buildTools(); drawCat(); refresh(); });
+    var names = function (l) { return l.slice(0, 3).map(function (p) { return p.name + (devs[p.author] ? "" : " (new developer: " + p.author + ")"); }).join(", ") + (l.length > 3 ? " and " + (l.length - 3) + " more" : ""); };
+    if (had && (add.length || up.length)) msg($("catmsg"), "Just in: " + [add.length ? "new " + names(add) : "", up.length ? "updated " + names(up) : ""].filter(Boolean).join("; ") + ".", "ok");
+    else if (byHand) { var stale = Date.now() / 1000 - j.at > 90; msg($("catmsg"), stale ? "The catalog cannot be reached right now. This is the last copy." : "The catalog is up to date.", stale ? "err" : "ok"); }
+    if (byHand || changed) loadSignals();
+  }).catch(function (e) { if (byHand) msg($("catmsg"), e.message, "err"); }).then(function () { S.checking = false; $("catref").disabled = false; });
+}
+$("catref").addEventListener("click", function () { refreshCatalog(true); });
+setInterval(function () { if (!document.hidden) refreshCatalog(false); }, CHECK_EVERY);
+document.addEventListener("visibilitychange", function () { if (!document.hidden && Date.now() - (S.checked || 0) > 60e3) refreshCatalog(false); });
+// Redraws the list with the row at its top staying where it is, also when rows were added above it
+function keepPlace(draw) {
+  var ul = $("cat"), top = function (li) { return li.getBoundingClientRect().top - ul.getBoundingClientRect().top; }, id = "", at = 0;
+  if (ul.scrollTop > 0) Array.prototype.some.call(ul.children, function (li) { var t = top(li), c = li.querySelector("input"); if (!c || t + li.offsetHeight <= 0) return false; id = c.id; at = t; return true; });
+  draw();
+  for (var i = 0; id && i < 4; i++) { var c = $(id); if (!c) return; ul.scrollTop += top(c.closest("li")) - at; }   // rows get their real height as they come into view
+}
+function updates() { return S.cat.filter(function (p) { return p.update && forPlat(p); }); }
+$("tickupd").addEventListener("click", function () {
+  var u = updates(); u.forEach(function (p) { S.pickCat[p.id] = true; });
+  S.f.kind = "all"; S.f.show = "upd"; S.f.q = ""; S.f.dev = ""; $("q").value = ""; buildTools(); drawCat(); refresh();
+});
+/* Some plugins need another one from the catalog (a tap that only works with its synth), or must not sit beside one. Ticking one
+   ticks what it needs as well, and says so. */
+function byId(id) { return S.cat.filter(function (p) { return p.id === id; })[0]; }
+function pick(p, on) {
+  S.pickCat[p.id] = on; var say = [];
+  if (on) {
+    (p.depends || []).forEach(function (d) {
+      var q = byId(d.id); if (!q) { say.push(p.name + " needs " + d.id + ", which the catalog does not offer right now."); return; }
+      if ((q.installed && !q.update) || S.pickCat[q.id]) return;
+      S.pickCat[q.id] = true; var c = $("c_" + q.id); if (c) c.checked = true; say.push(q.name + " is ticked too: " + p.name + " needs it.");
+    });
+    S.cat.forEach(function (q) {
+      if (q.id === p.id || !(q.installed || S.pickCat[q.id])) return;
+      if ((p.conflicts || []).indexOf(q.id) >= 0 || (q.conflicts || []).indexOf(p.id) >= 0) say.push(p.name + " does not work beside " + q.name + ": keep only one of them.");
+    });
+  }
+  msg($("catmsg"), say.join(" ")); refresh();
 }
 function kfmt(n) { return n >= 10000 ? Math.round(n / 1000) + "k" : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : String(n); }
 /* Which device the list is for, as on the catalog site: MPC / Force hides what is made only for the MPC Sample; MPC Sample lists what is
@@ -795,7 +876,7 @@ function fill(id, opts, val) {
   sel.value = val;
 }
 function buildTools() {
-  var devs = {};
+  var devs = {}; newDevs();
   S.cat.forEach(function (p) { devs[p.author] = 1; });
   if (S.cat.length && !S.cat.some(function (p) { return forPlat(p) && tabOf(p) === S.f.kind; })) {   // nothing of the open kind: open the first kind there is
     var first = KIND_TABS.filter(function (k) { return S.cat.some(function (p) { return tabOf(p) === k; }); })[0]; if (first) S.f.kind = first;
@@ -831,6 +912,8 @@ function shownCat(anyKind) {
     if (q && [p.name, p.author, p.summary, p.id].join(" ").toLowerCase().indexOf(q) < 0) return false;
     if (!anyKind && f.kind !== "all" && tabOf(p) !== f.kind) return false;
     if (f.dev && p.author !== f.dev) return false;
+    if (f.show === "week" && !isNew(p)) return false;
+    if (f.show === "weekup" && !isNew(p) && !isUpdated(p)) return false;
     if (f.show === "new" && p.installed) return false;
     if (f.show === "on" && !p.installed) return false;
     if (f.show === "upd" && !p.update) return false;
@@ -843,6 +926,8 @@ function shownCat(anyKind) {
               working: function (a, b) { return ((sig(b).working || 0) - (sig(a).working || 0)) || ((sig(b).likes || 0) - (sig(a).likes || 0)) || byName(a, b); },
               liked: function (a, b) { return ((sig(b).likes || 0) - (sig(a).likes || 0)) || ((sig(b).working || 0) - (sig(a).working || 0)) || byName(a, b); },
               dl: function (a, b) { return ((b.downloads || 0) - (a.downloads || 0)) || byName(a, b); },
+              added: function (a, b) { return (b.added || "").localeCompare(a.added || "") || (b.updated || "").localeCompare(a.updated || "") || byName(a, b); },
+              updated: function (a, b) { return (b.updated || "").localeCompare(a.updated || "") || byName(a, b); },
               dev: function (a, b) { return a.author.localeCompare(b.author) || a.name.localeCompare(b.name); },
               kind: function (a, b) { return a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name); },
               size: function (a, b) { return a.size - b.size || a.name.localeCompare(b.name); } }[f.sort] || function () { return 0; };
@@ -862,6 +947,9 @@ function osTagFor(p) {
   var t = el("span", "tag", "MPC OS 2.x tested"); t.title = "Tested on an MPC OS 2.x unit; its skin and library were also checked against MPC OS 2.15.1's own skins and glibc. Works on MPC OS 3.x too."; return t;
 }
 function osNote(p) {   /* {level, text} when this plugin will not work as expected on the connected device, else null */
+  var have = S.info ? (S.info.mpcVersion || S.info.firmware || "") : "", sample = !!S.info && S.info.device === "mpc-sample";
+  if (p.min_os && have && isSampleOnly(p) === sample && vgt(p.min_os, have)) return { level: "err", text: p.name + " needs " + (sample ? "MPC Sample firmware " : "MPC OS ") + p.min_os + " or later. This device has " + have + ": update it first." };
+  if (S.arch && S.arch !== "aarch64" && p.gen2_only) return { level: "err", text: p.name + " is only built for 64-bit MPCs, so it cannot be installed on this device." };
   if (S.arch === "aarch64" && !p.gen2) return { level: "err", text: p.name + " has no Gen2 (aarch64) build yet, so it cannot be installed on this device." };
   if (!S.libc) return null;
   if (p.max_glibc && vgt(p.max_glibc, S.libc)) return { level: "err", text: p.name + " needs glibc " + p.max_glibc + " but this device has " + S.libc + ": MPC will list it but it will not load." };
@@ -911,10 +999,11 @@ function drawCat() {
   rows.forEach(function (p) {
     var li = el("li", "cat" + (S.banners && p.screenshot ? " hasimg" : "")), cb = document.createElement("input"); cb.type = "checkbox"; cb.id = "c_" + p.id; cb.checked = !!S.pickCat[p.id];
     cb.setAttribute("aria-label", "Tick " + p.name);
-    cb.addEventListener("change", function () { S.pickCat[p.id] = cb.checked; refresh(); if (S.f.show === "sel") drawCat(); });
+    cb.addEventListener("change", function () { pick(p, cb.checked); if (S.f.show === "sel") drawCat(); });
     var lab = el("label"); lab.htmlFor = cb.id; lab.style.display = "contents";
     var t = el("div", "t"), b = el("b", null, p.name);
     if (p.featured) b.appendChild(el("span", "tag feat", "Featured"));
+    if (isNew(p)) b.appendChild(el("span", "tag new", isNewDev(p) ? "New · new developer" : "New")); else if (isUpdated(p) && !p.update) b.appendChild(el("span", "tag", "Updated this week"));
     if (isSampleOnly(p)) b.appendChild(el("span", "tag dev", "MPC Sample only"));
     else if (S.plat === "sample" && (p.verified_on || []).indexOf("sample") >= 0) b.appendChild(el("span", "tag ok", "Verified on MPC Sample"));
     if (p.installed) b.appendChild(el("span", "tag ok", "on the device" + (p.installedAt ? " (" + p.installedAt + ")" : "")));
@@ -952,6 +1041,7 @@ function drawCat() {
   var n = Object.keys(S.pickCat).filter(function (k) { return S.pickCat[k]; }).length;
   text($("catcount"), S.cat.length ? "Showing " + rows.length + " of " + inTab + " " + kindWord(f.kind) + (n ? " · " + n + " ticked" : "") : "");
   $("resetf").hidden = !filtered;
+  var up = updates().length; $("tickupd").hidden = !up; text($("tickupd"), up === 1 ? "Tick the update" : "Tick all " + up + " updates");
   ul.scrollTop = 0; fitCat();
 }
 /* The details sheet: the banner at full width, the whole summary, the facts, the community's reports, and links to like or report on
@@ -985,6 +1075,10 @@ function openSheet(p) {
   row("Kind", tabOf(p) === "midi" ? "MIDI generator or sequencer" : p.kind.charAt(0).toUpperCase() + p.kind.slice(1));
   row("Download", mb(p.size) + (p.gen2 ? (p.gen2_only ? ", 64-bit MPCs only" : ", with a Gen2 (64-bit) build") : ""));
   row("Devices", isSampleOnly(p) ? "MPC Sample only" : "MPC and Force");
+  if (p.min_os) row("Needs", (isSampleOnly(p) ? "MPC Sample firmware " : "MPC OS ") + p.min_os + " or later");
+  if (p.requires) row("Also needs", p.requires);
+  if ((p.depends || []).length) row("Works with", p.depends.map(function (d) { var q = byId(d.id); return q ? q.name : d.id; }).join(", ") + " (ticked with it)");
+  if (p.added) row("In the catalog since", p.added); if (p.updated) row("Newest release", p.updated);
   row("Tested on", (p.verified_on || []).map(function (v) { return { gen1: "Gen1 MPC / Force", gen2: "Gen2 MPC", sample: "MPC Sample" }[v] || v; }).join(", "));
   if (S.sigOK) row("Works on v" + p.version, workingNow(p) + (workingNow(p) === 1 ? " person says so" : " people say so"));
   box.appendChild(dl);
@@ -1009,9 +1103,9 @@ function openSheet(p) {
 }
 function drawSheetTick() { var p = S.sheet; if (p) text($("sheettick"), S.pickCat[p.id] ? "Untick" : "Tick to install"); $("sheettick").classList.toggle("primary", !(p && S.pickCat[p.id])); }
 $("sheettick").addEventListener("click", function () {
-  var p = S.sheet; if (!p) return; S.pickCat[p.id] = !S.pickCat[p.id];
+  var p = S.sheet; if (!p) return; pick(p, !S.pickCat[p.id]);
   var cb = $("c_" + p.id); if (cb) cb.checked = S.pickCat[p.id];
-  drawSheetTick(); refresh();
+  drawSheetTick();
 });
 $("sheetclose").addEventListener("click", function () { $("sheet").close(); });
 $("sheet").addEventListener("click", function (e) { if (e.target === $("sheet")) $("sheet").close(); });   // a tap outside closes it
@@ -1217,10 +1311,39 @@ $("intack").addEventListener("change", function () {
   if (!$("intack").checked && inr && S.root === inr.path) S.root = defaultRoot();
   drawWhere(); refresh();
 });
-$("conn").addEventListener("submit", function (e) {
-  e.preventDefault(); msg($("connmsg"), "Connecting…"); $("connect").disabled = true;
-  api("/api/connect", { host: $("host").value, password: $("pw").value, remember: $("remember").checked }).then(function (j) { if (!$("remember").checked) $("pw").value = ""; setConnected(true, j.device, j.problems, j.nativeProblems); })
-    .catch(function (err) { setConnected(false); msg($("connmsg"), err.message, "err"); }).then(function () { $("connect").disabled = false; });
+function connect(trust) {
+  msg($("connmsg"), "Connecting…"); $("connect").disabled = true;
+  api("/api/connect", { host: $("host").value, password: $("pw").value, remember: $("remember").checked, trust: trust || "" }).then(function (j) { if (!$("remember").checked) $("pw").value = ""; setConnected(true, j.device, j.problems, j.nativeProblems); })
+    .catch(function (err) {
+      if (err.info && err.info.keyChanged) { askKey(err.info.keyChanged); return; }
+      setConnected(false); msg($("connmsg"), err.message, "err");
+    }).then(function () { $("connect").disabled = false; });
+}
+$("conn").addEventListener("submit", function (e) { e.preventDefault(); connect(); });
+/* The device at the saved address shows another key than last time. An MPC gets a new one when its OS is reinstalled; otherwise it may be
+   another device. The password has not been sent: that takes a yes. */
+function askKey(k) {
+  S.mode = "trust"; S.trust = k["new"]; msg($("connmsg"), "Not connected: this device's key has changed.", "err");
+  $("dlgsave").hidden = true; text($("dlgtitle"), "Is this still your MPC?"); text($("yes"), "Yes, connect");
+  text($("dlgtxt"), "The device at " + k.host + " has a different security key than the MPC you saved. That is normal right after its OS was updated or reinstalled. If you did not do that, another device may be using this address: check the IP address first. Your password has not been sent.");
+  $("dlg").showModal();
+}
+$("find").addEventListener("click", function () {
+  var b = $("find"), box = $("found"); b.disabled = true; box.textContent = ""; box.appendChild(el("p", "small", "Looking for MPCs on this network…"));
+  api("/api/discover", {}).then(function (j) {
+    box.textContent = "";
+    if (!j.found.length) { box.appendChild(el("p", "small", "No MPC answered. Check that the MPC is on and on the same Wi-Fi as this phone (not a guest network), or type its IP address: it is in the MPC's Preferences, under Wi-Fi or Network.")); return; }
+    j.found.forEach(function (f) {
+      var c = el("button", "foundmpc"); c.type = "button"; c.appendChild(el("b", null, f.model));
+      c.appendChild(el("span", "small", f.address + (f.ready ? " · ready" : " · developer mode is off")));
+      c.addEventListener("click", function () {
+        $("host").value = f.address;
+        if (!f.ready) { msg($("connmsg"), "Turn on developer mode on the " + f.model + " first: Preferences, Info, then tap the version 3 times, the serial number twice and the firmware version once.", "err"); return; }
+        msg($("connmsg"), "Address filled in. Enter the password if your MPC has one, then tap Connect."); $("pw").focus({ preventScroll: true });
+      });
+      box.appendChild(c);
+    });
+  }).catch(function (e) { box.textContent = ""; box.appendChild(el("p", "small", e.message)); }).then(function () { b.disabled = false; });
 });
 
 function upload(files) {
@@ -1277,7 +1400,12 @@ $("selclear").addEventListener("click", function () {
   S.pickCat = {}; S.ups.forEach(function (p) { S.pickUp[p.handle] = false; }); drawCat(); drawUps(); refresh();
 });
 [["q", "q", "input"], ["f-dev", "dev", "change"], ["f-show", "show", "change"], ["f-sort", "sort", "change"]].forEach(function (m) {
-  $(m[0]).addEventListener(m[2], function () { S.f[m[1]] = $(m[0]).value; drawKindTabs(); drawCat(); });
+  var wait;
+  $(m[0]).addEventListener(m[2], function () {
+    S.f[m[1]] = $(m[0]).value; clearTimeout(wait);
+    if (m[0] !== "q") { drawKindTabs(); drawCat(); return; }
+    wait = setTimeout(function () { drawKindTabs(); drawCat(); }, 160);   // not on every key: the list is long
+  });
 });
 $("resetf").addEventListener("click", function () {
   S.f = { q: "", kind: S.f.kind, dev: "", show: "", sort: S.f.sort }; $("q").value = ""; buildTools(); drawCat();
@@ -1293,7 +1421,8 @@ $("rm").addEventListener("click", function () {
   var ch = chosenDev(); S.mode = "remove"; $("dlgsave").hidden = false;
   if (S.method === "vst2") {
     $("dlgsave").hidden = true; text($("dlgtitle"), "Remove from your MPC?"); text($("yes"), "Remove");
-    text($("dlgtxt"), "About to delete: " + ch.map(function (p) { return p.name || p.folder; }).join(", ") + ". Each plugin's whole folder goes, including any samples or other files it came with.");
+    var own = ch.filter(function (p) { return S.cat.some(function (c) { return (c.skin === p.folder || c.vst2_folder === p.folder) && (c.user_data || []).length; }); }).map(function (p) { return p.name || p.folder; });
+    text($("dlgtxt"), "About to delete: " + ch.map(function (p) { return p.name || p.folder; }).join(", ") + ". Each plugin's whole folder goes, including any samples or other files it came with." + (own.length ? " Your own files in " + own.join(", ") + " go too: copy them off first if you want to keep them." : ""));
     $("dlgrestart").checked = pref("rmrestart") !== "off"; $("dlgrestartl").hidden = false; $("dlgsave").hidden = !$("dlgrestart").checked;
     $("dlg").showModal(); return;
   }
@@ -1346,6 +1475,7 @@ $("reg").addEventListener("click", function () {
 });
 $("yes").addEventListener("click", function () {
   $("dlg").close();
+  if (S.mode === "trust") { connect(S.trust); return; }
   if (S.mode === "prune") {
     msg($("pruneres"), "Working…"); $("prune").disabled = true;
     api("/api/prune", { keep: keepN(), confirm: true }).then(function (j) { msg($("pruneres"), "Deleted " + j.deleted + " old backup" + (j.deleted === 1 ? "" : "s") + ".", "ok"); S.bk = j.backups; drawBk(); refresh(); })
@@ -1413,6 +1543,11 @@ function poll(since, log, resultEl, doneText, after) {
     refresh();
   }).catch(function (e) { setTimeout(function () { poll(since, log, resultEl, doneText, after); }, 1500); });
 }
+
+// The phone's Back button (the Android app asks this first): closes what is open on top. False: nothing was open.
+window.mpcBack = function () {
+  var d = $("sheet").open ? $("sheet") : $("dlg").open ? $("dlg") : null; if (d) d.close(); return !!d;
+};
 
 // Preferences: in the Android app they live in the app (MPCApp), since the page's address, and with it the browser's storage,
 // changes every time the app starts; in a desktop browser they live in localStorage.

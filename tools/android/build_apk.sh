@@ -84,6 +84,9 @@ MANIFEST=$HERE/AndroidManifest.xml
 if [ "$API" -lt 29 ]; then   # this android.jar has no foregroundServiceType: leave it out for aapt, add it to the binary after
   MANIFEST=$B/AndroidManifest.xml
   sed 's/ *android:foregroundServiceType="dataSync"//' "$HERE/AndroidManifest.xml" > "$MANIFEST"
+  if [ "$API" -lt 24 ]; then   # nor networkSecurityConfig: allow http as before (releases are built against a current SDK)
+    sed -i '/android:networkSecurityConfig=/d; s/usesCleartextTraffic="false"/usesCleartextTraffic="true"/' "$MANIFEST"
+  fi
 fi
 "$AAPT" package -f -M "$MANIFEST" -S "$HERE/res" -I "$JAR" \
   --min-sdk-version $MIN_SDK --target-sdk-version "$TARGET_SDK" --version-code $CODE --version-name "$VERSION" \
