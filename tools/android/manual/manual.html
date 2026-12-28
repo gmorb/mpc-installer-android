@@ -30,7 +30,7 @@ figcaption { font-size: 9pt; color: #555; margin-top: 4pt; }
 </style></head><body>
 
 <section class="cover">
-<div class="ver">User manual · app version 1.9.0</div>
+<div class="ver">User manual · app version 1.9.1</div>
 <h1>MPC Installer<br>for Android</h1>
 <p class="sub">Install, update and remove VST plugins on an Akai MPC, Force or MPC Sample from your phone: into the VST2 Plugins folder of MPC OS 3.10.1 and later, or the Synths folder of a modded MPC.</p>
 <div class="warn"><b>Use at your own risk.</b> Plugins from the catalog are community-provided and run as root on your device. They can crash MPC, lose unsaved work or, at worst, leave the device needing a reinstall of its OS. Save your project and back up first. This app is unofficial and not affiliated with or endorsed by Akai Professional.</div>
@@ -91,6 +91,7 @@ figcaption { font-size: 9pt; color: #555; margin-top: 4pt; }
 <li>The plugin's files were zipped without their folder, or the folder has another name: the folder gets the exact name MPC needs.</li>
 <li>The binaries are not where <code>plugin.json</code> says: they are found by file name, or by the processor they are built for (32-bit or 64-bit ARM), and <code>plugin.json</code> is corrected.</li>
 <li>A <code>plugin.json</code> made before the SDK started requiring <code>"format": "vst2"</code> gets it added.</li>
+<li><code>plugin.json</code> gives another maker or plugin name than the plugin itself: the plugin's own name is used. MPC looks for a plugin's screen under that name, so with the wrong one it plays but shows no screen of its own.</li>
 <li>Leftovers from a Mac (<code>__MACOSX</code>, <code>.DS_Store</code>) and readme or picture files around the plugin are left out.</li>
 </ul>
 <p>The zip's row says how many things were put right; tap that line to see them. They are also listed in the install log. What cannot be fixed is said plainly: no binary for this MPC's processor (a 64-bit MPC needs an <i>arm64</i> build, a 32-bit one an <i>arm32</i> build), or the same plugin twice in one zip.</p>
@@ -185,6 +186,8 @@ figcaption { font-size: 9pt; color: #555; margin-top: 4pt; }
 <tr><td>A plugin is not in MPC's browser (MPC OS 3.10.1+)</td><td>Check Preferences &gt; Enhancements (Beta): Enable Enhancements and External Plugin Support must both be on. Look under External Plugins. If it is still missing, install again with Restart MPC afterwards ticked.</td></tr>
 <tr><td>"needs arm64" or "built for arm32"</td><td>The plugin's library does not fit your MPC: 64-bit MPCs (Live III, XL) need a 64-bit build. Get the other zip, or ask its author for one.</td></tr>
 <tr><td>Plugin only shows "Load Plugin"</td><td>Restart the MPC with the drive in, then register the folders (section 8). The drive may have been mounted noexec at that moment.</td></tr>
+<tr><td>A plugin plays but has no screen of its own (VST2 Plugins)</td><td>Its folder has the wrong name. Install its zip again with version 1.9.1 or later: the name is put right, the old copy is replaced and your own files in it are kept.</td></tr>
+<tr><td>"has no ROM files yet", or a synth stays on "Load Plugin" or silent</td><td>Some plugins need ROM files that you supply yourself. Put them in the folder the app names after the install (often <code>Content/ROMs</code>; a readme there usually lists them), then restart the MPC.</td></tr>
 <tr><td>Plugin screen is empty</td><td>The folder is not one of MPC's content locations, or the plugin has no skin for your MPC OS version (MPC OS 2.x versus 3.x).</td></tr>
 <tr><td>Not enough room, or drive refused</td><td>Free space on the drive, or use an ext4 drive: FAT, exFAT and NTFS cannot hold symbolic links.</td></tr>
 <tr><td>Catalog does not load</td><td>The phone has no internet. The catalog and plugin downloads need it; the MPC does not.</td></tr>
@@ -199,5 +202,5 @@ figcaption { font-size: 9pt; color: #555; margin-top: 4pt; }
 <li>The app does not offer device patches (such as the 16-pad drum layout). They change Akai's own program and are not for a phone app. If you want one, run its script over SSH as its own guide says.</li>
 <li>Developers: build instructions and internals are in <code>tools/android/README.md</code>. The app is the desktop installer (<code>tools/desktop</code>) in an Android wrapper, so the desktop and Android apps share the same page and behaviour.</li>
 </ul>
-<p style="color:#666;font-size:9pt;margin-top:18pt">Screens shown use invented example plugins and an example IP address. This manual describes version 1.9.0. Tested by the author on a real MPC from an Android phone; still test a first install with a saved project.</p>
+<p style="color:#666;font-size:9pt;margin-top:18pt">Screens shown use invented example plugins and an example IP address. This manual describes version 1.9.1. Tested by the author on a real MPC from an Android phone; still test a first install with a saved project.</p>
 </body></html>

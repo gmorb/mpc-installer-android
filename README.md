@@ -10,6 +10,8 @@ Install, update and remove VST plugins on an Akai MPC, Force or MPC Sample from 
 
 **Always current:** the catalog refreshes by itself while the app is open, new plugins, new developers and fresh releases are marked, and all updates can be ticked in one go. Updating keeps your own files (ROMs, kits, banks).
 
+**Says what is missing:** a plugin that needs ROM files of your own is named after the install, with the folder they go in, and a plugin whose zip gives it the wrong name gets the right one, so MPC finds its screen.
+
 **MPC OS 3.11:** supported. The app warns when MPC has switched External Plugin Support off (3.11 does that after a crash) and never stops MPC while it is still starting, which 3.11 takes for a crash.
 
 ## Quick start
