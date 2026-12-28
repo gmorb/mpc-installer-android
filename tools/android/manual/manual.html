@@ -30,7 +30,7 @@ figcaption { font-size: 9pt; color: #555; margin-top: 4pt; }
 </style></head><body>
 
 <section class="cover">
-<div class="ver">User manual · app version 1.8.0</div>
+<div class="ver">User manual · app version 1.9.0</div>
 <h1>MPC Installer<br>for Android</h1>
 <p class="sub">Install, update and remove VST plugins on an Akai MPC, Force or MPC Sample from your phone: into the VST2 Plugins folder of MPC OS 3.10.1 and later, or the Synths folder of a modded MPC.</p>
 <div class="warn"><b>Use at your own risk.</b> Plugins from the catalog are community-provided and run as root on your device. They can crash MPC, lose unsaved work or, at worst, leave the device needing a reinstall of its OS. Save your project and back up first. This app is unofficial and not affiliated with or endorsed by Akai Professional.</div>
@@ -47,7 +47,7 @@ figcaption { font-size: 9pt; color: #555; margin-top: 4pt; }
   <ul><li><b>MPC OS 3.10.1 or later:</b> turn on <b>developer mode</b>, which starts the MPC's SSH server: Preferences, Info, then tap the version 3 times, the serial number twice and the firmware version once. Also turn on Preferences &gt; Enhancements (Beta) &gt; <b>Enable Enhancements</b> and <b>External Plugin Support</b>, or MPC hides third-party plugins.</li>
   <li><b>Older MPC OS:</b> a modded unit with root SSH access.</li></ul>
   The app refuses a device that is not an MPC OS device.</li>
-<li>The device's <b>IP address</b>, and its password if it has one. Your router assigns the address, so look it up on the device (network settings) or in your router each time.</li>
+<li>The device's <b>IP address</b>, and its password if it has one. The app can find the MPC on your Wi-Fi by itself (section 3); otherwise look the address up on the device (network settings) or in your router.</li>
 <li>The phone and the MPC on the <b>same Wi-Fi network</b>.</li>
 <li>A <b>card, USB drive or SSD</b> in the MPC, formatted so it can hold symbolic links (ext4 is best). FAT, exFAT and NTFS drives are refused for plugins that need links.</li>
 </ul>
@@ -65,13 +65,14 @@ figcaption { font-size: 9pt; color: #555; margin-top: 4pt; }
 <h2 class="pb">3. Connect to your MPC</h2>
 <div class="pair"><figure><img src="connect.png"><figcaption>Step 1: connect</figcaption></figure></div>
 <ol>
-<li>Type the MPC's IP address, for example <code>192.168.1.50</code>.</li>
+<li>Tap <b>Find my MPC on this Wi-Fi</b> and pick yours, which fills in its address. It also says when developer mode is off. Or type the IP address yourself, for example <code>192.168.1.50</code>.</li>
 <li>Type the password. Leave it empty only if the device has none. Keys are not used on a phone.</li>
 <li>Tick <b>Remember this MPC</b> if you want the address and password filled in next time.</li>
 <li>Tap <b>Connect</b>.</li>
 </ol>
 <p><b>Remember this MPC</b> saves the address and password on this phone only, inside the app's own storage, and only after they connected. Untick it to forget them straight away. Without it, nothing about your MPC is saved.</p>
-<p>The app shows what it found: the MPC OS version, the plugins already on it, and the places plugins can go. It also shows the device's <b>key fingerprint</b>. If it changes between sessions for the same MPC, be careful: it can mean you are talking to a different device.</p>
+<p>The app shows what it found: the MPC OS version, the plugins already on it, and the places plugins can go. It also shows the device's <b>key fingerprint</b>. With <b>Remember this MPC</b> on, the app remembers the key too: if another device answers at that address, or the MPC got a new key because its OS was reinstalled, the app asks <b>Is this still your MPC?</b> before it sends the password.</p>
+<div class="warn"><b>"Plugins look switched off on this MPC."</b> MPC only loads plugins when <b>Enable Enhancements</b> and <b>External Plugin Support</b> are both on, in Preferences &gt; Enhancements (Beta). MPC OS 3.11 turns them off by itself when it thinks it crashed. The app tells you when it connects; turn them back on and your plugins return.</div>
 
 <h2>4. Choose plugins, likes and reports</h2>
 <div class="pair"><figure><img src="choose-light.png"><figcaption>Step 2: choose plugins (example data)</figcaption></figure><figure><img src="choose-dark.png"><figcaption>The same page in dark mode</figcaption></figure></div>
@@ -80,6 +81,9 @@ figcaption { font-size: 9pt; color: #555; margin-top: 4pt; }
 <p><b>Likes and reports.</b> Under each plugin's name are three counts from the catalog's community: <b>✓</b> how many people report it working on their MPC, <b>♥</b> likes, and <b>↓</b> downloads. <b>Sort by</b> starts on <i>Recommended</i>, the catalog site's ranking: featured plugins first, then the ones verified by their author and the ones most people report working on the newest version, with likes counting a little. You can also sort by <i>Most reported working</i>, <i>Most liked</i> or <i>Most downloaded</i>. Reports are people's say-so, not hardware verification. If the counts cannot be fetched, the list still works, just without them. In the <i>MPC Sample</i> view, a plugin someone has reported working on an MPC Sample is listed too.</p>
 <div class="pair"><figure><img src="details.png"><figcaption>Tap a banner or <i>See full details</i> (example data)</figcaption></figure></div>
 <p><b>Full details.</b> Tap a plugin's banner, or <b>See full details</b> under its description, to open it full screen: the whole banner, the complete description (the list cuts it to two lines), the version, licence, size, which devices it is for and has been tested on, and which MPC models and OS versions people have reported it working on. <b>Tick to install</b> ticks it from there; <b>Close</b>, the ✕ or the back button takes you back to the list. To like a plugin or report it working, use the link to its page on the catalog site (open-mpc.github.io), where you sign in with GitHub.</p>
+<p><b>What is new.</b> The list keeps itself up to date while the app is open: it checks the catalog every five minutes and whenever you come back to the app, and says what just came in. <b>Refresh</b> checks straight away. Plugins that joined in the last seven days are marked <i>New</i> (<i>New developer</i> when all of that person's plugins are), and recent releases <i>Updated this week</i>. <b>Show</b> can list only those, and <b>Sort by</b> has <i>Newest in the catalog</i> and <i>Recently updated</i>. The catalog itself is rebuilt by its makers when a plugin is accepted and once a day for new releases, so a developer's new version can take up to a day to appear.</p>
+<p><b>Updating.</b> When plugins on your MPC have a newer version, <b>Tick all updates</b> ticks them in one go. Your own files are kept: the folders a catalog plugin names as yours (ROMs, kits, banks), and, for plugins made with inMusic's SDK, files you added to its <code>Content</code> folder.</p>
+<p><b>Plugins that need another plugin</b> (a tap that only works with its synth) tick it as well and say so. Plugins that need a newer MPC OS than yours say that too.</p>
 <p>You can also add your own release zips with <b>Add plugin zips</b>, which opens the phone's file picker. A zip is checked before it is accepted. Both kinds work: a release zip from the community catalog, and a zip made with inMusic's MPC Plugin Builder SDK (tagged <i>MPC OS 3.10.1 format</i>). Once a zip of yours has installed, the app drops it from the list; one that failed stays, so you can try again.</p>
 <p><b>Zips that are not laid out quite right.</b> MPC needs each plugin as one folder named <code>Manufacturer - VST - Name</code> with its <code>plugin.json</code> and the binaries that file names. Zips passed around are often a little different. As long as the files themselves are right, the app finds the plugin anywhere in the zip and puts it in the shape MPC needs:</p>
 <ul>
@@ -114,7 +118,7 @@ figcaption { font-size: 9pt; color: #555; margin-top: 4pt; }
 <p>Under the choices there is a tick box, on by default: <b>after installing, register every plugin folder on the device with MPC</b>. This is built into the app, so nothing has to be on the MPC. It adds missing entries to MPC's plugin list, drops broken ones, and backs up MPC's settings first.</p>
 
 <h2>6. Install</h2>
-<p><b>With the VST2 Plugins folder:</b> tap <b>Install…</b>, check the summary and tap <b>Install</b>. MPC keeps running. Each plugin is converted if needed, copied to a hidden staging folder on the drive, moved into <code>VST2 Plugins</code> (an older copy is replaced) and its files are checked. A plugin that fails does not stop the others. When it says Done, open the plugin browser on the MPC: the plugins are under <b>External Plugins</b>.</p>
+<p><b>With the VST2 Plugins folder:</b> tap <b>Install…</b>, check the summary and tap <b>Install</b>. MPC keeps running. Each plugin is converted if needed, copied to a hidden staging folder on the drive, moved into <code>VST2 Plugins</code> (an older copy is replaced, your own files in it are kept) and its files are checked. A plugin that fails, or does not fit your MPC, is skipped and does not stop the others. When it says Done, open the plugin browser on the MPC: the plugins are under <b>External Plugins</b>.</p>
 <p><b>With the Synths folder:</b></p>
 <ol>
 <li>Tap <b>Install…</b> and read the summary: what will be installed, where, and how many times MPC restarts (usually once).</li>
@@ -144,7 +148,7 @@ figcaption { font-size: 9pt; color: #555; margin-top: 4pt; }
 </ol>
 <p><b>Delete without moving.</b> To get rid of old plugins you do not want in VST2 Plugins, tick them and tap <b>Delete…</b> instead. Everything in their folders goes, your own files (ROMs, kits, dumps) included, and so do their entries in MPC's old plugin list (MPC's settings are backed up first, and MPC restarts once).</p>
 <h3>Removing</h3>
-<p><b>VST2 Plugins folder:</b> the list shows the plugins in the VST2 Plugins folders. Removing one deletes its whole folder, including any samples or other files it came with. <b>Restart MPC afterwards</b> in the confirmation is ticked by default (the app remembers if you untick it): the restart unloads a plugin that is still loaded on a track and refreshes MPC's plugin list. Save your project first. Untick it to leave MPC running.</p>
+<p><b>VST2 Plugins folder:</b> the list shows the plugins in the VST2 Plugins folders. Removing one deletes its whole folder, including any samples or other files it came with and any you added: copy your own off first if you want them. <b>Restart MPC afterwards</b> in the confirmation is ticked by default (the app remembers if you untick it): the restart unloads a plugin that is still loaded on a track and refreshes MPC's plugin list. Save your project first. Untick it to leave MPC running.</p>
 <p><b>Synths folder:</b></p>
 <p>Under <b>Device tools</b>, open <b>Remove plugins</b>. It lists the plugin folders on the device. Tick the ones to remove and tap <b>Remove…</b>. The app stops MPC once, backs up MPC's settings, takes the plugin out of the plugin list, deletes the plugin's folder and starts MPC again.</p>
 <ul>
@@ -175,7 +179,9 @@ figcaption { font-size: 9pt; color: #555; margin-top: 4pt; }
 <tr><td>Install is greyed out</td><td>No install location is chosen. Pick a drive, or create a Synths folder on one (section 5).</td></tr>
 <tr><td>"software caused connection abort"</td><td>The phone cut the connection. The app reconnects and retries once by itself. If it still fails, stay in the app, keep the screen on, and try again. Nothing is installed after a failed copy.</td></tr>
 <tr><td>"has no arm64 build" or "is built for arm32" (a zip of your own)</td><td>The zip only has a build for the other kind of MPC. 64-bit MPCs (Live III, XL, MPC Sample) need the plugin's arm64 build, the others its arm32 build. Ask its maker for the right one.</td></tr>
-<tr><td>MPC did not restart, or the app seemed stuck after a restart</td><td>Fixed in 1.7.1: the app now notices a connection the restart left dead and reconnects by itself. If MPC still does not come back within 90 seconds, the log says so: check the MPC and restart it there.</td></tr>
+<tr><td>Find my MPC finds nothing</td><td>The MPC is off or on another network, or the router keeps Wi-Fi devices apart (common on guest networks). Type the IP address instead.</td></tr>
+<tr><td>All plugins vanished from the MPC's browser</td><td>MPC OS 3.11 switches External Plugin Support off after a crash. Turn it on again: Preferences &gt; Enhancements (Beta).</td></tr>
+<tr><td>MPC did not restart, or the app seemed stuck after a restart</td><td>The app notices a connection the restart left dead and reconnects by itself. If MPC still does not come back within 90 seconds, the log says so: check the MPC and restart it there.</td></tr>
 <tr><td>A plugin is not in MPC's browser (MPC OS 3.10.1+)</td><td>Check Preferences &gt; Enhancements (Beta): Enable Enhancements and External Plugin Support must both be on. Look under External Plugins. If it is still missing, install again with Restart MPC afterwards ticked.</td></tr>
 <tr><td>"needs arm64" or "built for arm32"</td><td>The plugin's library does not fit your MPC: 64-bit MPCs (Live III, XL) need a 64-bit build. Get the other zip, or ask its author for one.</td></tr>
 <tr><td>Plugin only shows "Load Plugin"</td><td>Restart the MPC with the drive in, then register the folders (section 8). The drive may have been mounted noexec at that moment.</td></tr>
@@ -187,11 +193,11 @@ figcaption { font-size: 9pt; color: #555; margin-top: 4pt; }
 
 <h2>12. Good to know</h2>
 <ul>
-<li>Nothing about your MPC (address, password) is stored on the phone unless you tick <b>Remember this MPC</b>; then only the address and password are kept, in the app's own storage, until you untick it.</li>
+<li>Nothing about your MPC (address, password) is stored on the phone unless you tick <b>Remember this MPC</b>; then only the address, password and the MPC's key are kept, in the app's own storage, until you untick it.</li>
 <li>Quitting the app while an install is running can leave it half done. The back button asks before quitting.</li>
 <li>Installing runs a script as root on the MPC and edits MPC's plugin settings; a backup is always made first.</li>
 <li>The app does not offer device patches (such as the 16-pad drum layout). They change Akai's own program and are not for a phone app. If you want one, run its script over SSH as its own guide says.</li>
 <li>Developers: build instructions and internals are in <code>tools/android/README.md</code>. The app is the desktop installer (<code>tools/desktop</code>) in an Android wrapper, so the desktop and Android apps share the same page and behaviour.</li>
 </ul>
-<p style="color:#666;font-size:9pt;margin-top:18pt">Screens shown use invented example plugins and an example IP address. This manual describes version 1.8.0. Tested by the author on a real MPC from an Android phone; still test a first install with a saved project.</p>
+<p style="color:#666;font-size:9pt;margin-top:18pt">Screens shown use invented example plugins and an example IP address. This manual describes version 1.9.0. Tested by the author on a real MPC from an Android phone; still test a first install with a saved project.</p>
 </body></html>

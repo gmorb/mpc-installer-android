@@ -30,12 +30,20 @@ app connects it reads the running MPC's version (`/tmp/com.akaipro.mpc.version`)
 - Each folder is streamed as a tar into `<drive>/.mpc-installer-stage`, moved into `VST2 Plugins` (an older copy is replaced, and put back
   if the new one's file sizes do not match), and MPC keeps running. **Restart MPC afterwards** is optional and remembered; removing offers it too (ticked by default).
   After a restart the app waits for MPC to come back and reconnects by itself if the restart took the connection down.
+- An update keeps the user's own files: the manifest's `user_data` paths, and for an SDK plugin the files in `Content` the new version does
+  not have (`keepScript`). A release's own `plugin.json` is used when it has one, `%payload-path%` in shipped presets is filled in, and an SDK
+  1.2 zip's desktop builds (`macOS-*`, `windows-*`) are left out.
+- MPC OS 3.11 takes being stopped before it handles SIGTERM for a crash and turns Enhancements off, so every stop and restart waits for that
+  first (`settleMPC` in `mpcrestart.go`, after open-mpc's Plugin Manager). The state of the switches is read from MPC.settings.
+- **Find my MPC** asks for `_inmusic-device._tcp` over mDNS (`discover.go`), as the SDK's `mpc_discover.py` does.
 - Removing deletes the plugin's folder. Registering and MPC.settings backups are for the Synths method only.
 - Plugins already in a Synths folder on a 3.10.1+ MPC are offered under Device tools (**Move old plugins to VST2 Plugins**,
   `tools/desktop/migrate.go`): each folder is converted on the device (`cp -a` into the staging folder, `plugin.json` and `version.xml`
   written from its `plugin-meta.xml`, the library's ELF header read with `od`), compared file by file with the original and moved into
   place. The page then asks whether to delete the old copies of those that moved; with MPC.settings present that is the usual removal
   (entry and folder, one MPC restart), otherwise the folders are deleted. Only folders moved in this session can be deleted that way. Old plugins can also be deleted without moving (`/api/migrate/delete`: folder and old-list entry, everything in the folder included).
+- The page asks for a fresh catalog every five minutes (`/api/catalog?fresh=1`); the app sends the ETag, so nothing is downloaded when nothing
+  changed. `added`, `updated`, `min_os`, `depends` and `conflicts` are read as well.
 - The catalog is read from `https://open-mpc.github.io/catalog.json` (the project's new home), falling back to the old sd88me address. Its
   `devices` (`"mpc-sample"`), `verified_on` and `gen2_only` fields drive the MPC / Force | MPC Sample switch; the MPC Sample is told by its
   settings file (`MPC Sample/MPC Sample.settings`), and a Sample-only plugin is refused elsewhere (`CatPlugin.ForDevice`). A version's
@@ -43,8 +51,8 @@ app connects it reads the running MPC's version (`/tmp/com.akaipro.mpc.version`)
 
 Older, modded MPCs keep the Synths method; when both work, step 3 shows **Install method**.
 
-**Remember this MPC** saves the address and password in `remember.json` in the app's config folder (`os.UserConfigDir()`: inside the
-app's private storage on Android), mode 0600, only after they connected; unticking deletes it. An uploaded zip that installed is dropped
+**Remember this MPC** saves the address, password and the device's SSH key fingerprint in `remember.json` in the app's config folder (`os.UserConfigDir()`: inside the
+app's private storage on Android), mode 0600, only after they connected; unticking deletes it. A device with another key is not sent the password until the person accepts the new key. An uploaded zip that installed is dropped
 from the app; one that failed stays.
 
 ## Quick start

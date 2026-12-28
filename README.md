@@ -8,11 +8,15 @@ Install, update and remove VST plugins on an Akai MPC, Force or MPC Sample from 
 
 **Likes and reports:** each plugin shows how many people report it working, its likes and its downloads, from the catalog's community, and the list can be ranked by them (*Recommended* by default, as on the catalog site). Tap a banner to open a plugin full screen with its complete description and where it has been reported working.
 
+**Always current:** the catalog refreshes by itself while the app is open, new plugins, new developers and fresh releases are marked, and all updates can be ticked in one go. Updating keeps your own files (ROMs, kits, banks).
+
+**MPC OS 3.11:** supported. The app warns when MPC has switched External Plugin Support off (3.11 does that after a crash) and never stops MPC while it is still starting, which 3.11 takes for a crash.
+
 ## Quick start
 
 1. Download `mpc-installer-<version>-android.apk` from the project's releases and open it on the phone. Allow installing from your browser or Files app when Android asks.
 2. On MPC OS 3.10.1+, turn on developer mode on the MPC (Preferences, Info: tap the version 3 times, the serial number twice, the firmware version once), and Preferences > Enhancements (Beta) > **Enable Enhancements** and **External Plugin Support**.
-3. Phone and MPC on the same Wi-Fi. Open **MPC Installer**, type the MPC's IP address and password, tick **Remember this MPC** if you like, tap **Connect**.
+3. Phone and MPC on the same Wi-Fi. Open **MPC Installer**, tap **Find my MPC on this Wi-Fi** (or type its IP address), enter the password if it has one, tick **Remember this MPC** if you like, tap **Connect**.
 4. Tick plugins (you can browse before connecting), choose the drive under **Install to** (tap **Create VST2 Plugins folder** if it has none), tap **Install…**, confirm. Keep the app open until it says Done. On the MPC the plugins are under **External Plugins**.
 
 ## User manual

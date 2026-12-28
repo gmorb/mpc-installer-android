@@ -108,7 +108,7 @@ The first run is unsigned, so the system warns you once:
 
 ## Build and test
 
-Go 1.26 or newer, one dependency (`golang.org/x/crypto`):
+Go 1.27.5 or newer, one dependency (`golang.org/x/crypto`):
 
 ```
 cd tools/desktop
