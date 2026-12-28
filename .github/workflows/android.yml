@@ -2,7 +2,7 @@
 name: Android installer
 on:
   push:
-    branches: [main]
+    branches: [master, main]
     paths: ['tools/android/**', 'tools/desktop/**', 'tools/release/**', '.github/workflows/android.yml']
   pull_request:
     paths: ['tools/android/**', 'tools/desktop/**', 'tools/release/**', '.github/workflows/android.yml']
@@ -29,7 +29,7 @@ jobs:
       - name: Go tests
         run: cd tools/desktop && go vet ./... && go test ./...
       - name: Install Python dependencies
-        run: pip install pyaxml
+        run: pip install pyaxml==0.1.1
       - name: Android app builds (throwaway key)
         run: tools/android/build_apk.sh 0.0.0-check "$RUNNER_TEMP/check.apk"
   release:
@@ -44,7 +44,7 @@ jobs:
         with:
           go-version-file: tools/desktop/go.mod
       - name: Install Python dependencies
-        run: pip install pyaxml
+        run: pip install pyaxml==0.1.1
       - name: Build the Android app
         # Signed with the project's own key (secrets ANDROID_KEYSTORE_B64, base64 of a PKCS12 keystore, and
         # ANDROID_KEYSTORE_PASS; alias "mpc"), so phones can update from one release to the next. Without them the

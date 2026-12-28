@@ -1,7 +1,7 @@
 module github.com/sd88me/mpc-vst-plugins/tools/desktop
 
-go 1.26.0
+go 1.27.5
 
-require golang.org/x/crypto v0.57.0
+require golang.org/x/crypto v0.62.0
 
-require golang.org/x/sys v0.48.0 // indirect
+require golang.org/x/sys v0.51.0 // indirect
