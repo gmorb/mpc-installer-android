@@ -712,7 +712,7 @@ func (a *App) jobStatus(w http.ResponseWriter, r *http.Request) {
 	since := 0
 	fmt.Sscanf(r.URL.Query().Get("since"), "%d", &since)
 	st, lines, next, result := j.snapshot(since)
-	writeJSON(w, 200, map[string]any{"id": j.ID, "state": st, "lines": lines, "next": next, "result": result, "ok": j.okList()})
+	writeJSON(w, 200, map[string]any{"id": j.ID, "state": st, "lines": lines, "next": next, "result": result, "ok": j.okList(), "notes": j.noteList()})
 }
 
 // knownPlugin says what the app can tell about a plugin folder on the device: which files are the user's own is only known for

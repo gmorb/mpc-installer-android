@@ -140,6 +140,7 @@ func RunNativeInstall(dev *Device, drive VDrive, items []Item, workDir string, j
 				continue
 			}
 			j.log("%s is in place (%d files checked).", f.Title, len(f.sizes()))
+			warnROMs(dev, drive, f, j)
 		}
 		if okAll {
 			o.done(j, pl.p)
@@ -195,8 +196,12 @@ func copyNativeFolder(dev *Device, drive VDrive, f NFolder, j *Job) error {
 		}
 		return fmt.Errorf("copy failed (status %d) %s", code, strings.Join(out, " "))
 	}
-	move := "set -e; V=" + q(vst) + "; T=" + q(stage) + "; N=" + q(f.Name) + "\n" +
-		"rm -rf \"$T/.old\"; if [ -e \"$V/$N\" ]; then mv \"$V/$N\" \"$T/.old\"; fi\n" +
+	move := "set -e; V=" + q(vst) + "; T=" + q(stage) + "; N=" + q(f.Name) + "\n"
+	if f.WasNamed != "" && f.WasNamed != f.Name && f.Bin != "" {
+		// an earlier version of the app put this plugin in a folder with the wrong name: that copy is the one to update
+		move += "W=" + q(f.WasNamed) + "; if [ -f \"$V/$W/\"" + q(f.Bin) + " ]; then if [ -e \"$V/$N\" ]; then echo @@double; else mv \"$V/$W\" \"$V/$N\"; echo @@renamed; fi; fi\n"
+	}
+	move += "rm -rf \"$T/.old\"; if [ -e \"$V/$N\" ]; then mv \"$V/$N\" \"$T/.old\"; fi\n" +
 		"mv \"$T/$N\" \"$V/$N\"\n" +
 		"cd \"$V/$N\" && find . -type f -exec wc -c {} \\;"
 	got := map[string]int64{}
@@ -205,6 +210,10 @@ func copyNativeFolder(dev *Device, drive VDrive, f NFolder, j *Job) error {
 		if m := wcRe.FindStringSubmatch(l); m != nil {
 			n, _ := strconv.ParseInt(m[1], 10, 64)
 			got[m[2]] = n
+		} else if strings.TrimSpace(l) == "@@renamed" {
+			j.log("  The copy installed before as %q had the wrong folder name: this one replaces it.", f.WasNamed)
+		} else if strings.TrimSpace(l) == "@@double" {
+			j.note("%s is also installed as %q, the wrong folder name an earlier version gave it. Remove that copy under Remove plugins (move any files of your own out of it first).", f.Title, f.WasNamed)
 		} else {
 			out = append(out, l)
 		}

@@ -21,6 +21,7 @@ type Job struct {
 	State  string // running, done, failed
 	Lines  []string
 	Result string
+	Notes  []string // what the user still has to do, shown with the result
 	OK     []string // packages that installed: "catalog:<id>" or "upload:<handle>" (the page unticks them, uploads are dropped)
 }
 
@@ -41,6 +42,20 @@ func (j *Job) log(format string, a ...any) {
 	j.mu.Lock()
 	j.Lines = append(j.Lines, fmt.Sprintf(format, a...))
 	j.mu.Unlock()
+}
+
+// note logs a line that also goes with the result on the page, for what the user still has to do.
+func (j *Job) note(format string, a ...any) {
+	j.log("NOTE: "+format, a...)
+	j.mu.Lock()
+	j.Notes = append(j.Notes, fmt.Sprintf(format, a...))
+	j.mu.Unlock()
+}
+
+func (j *Job) noteList() []string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return append([]string{}, j.Notes...)
 }
 
 func (j *Job) finish(err error) {

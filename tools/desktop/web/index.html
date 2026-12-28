@@ -461,6 +461,7 @@ ul.list li.cat .t { min-width:0; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme=light]):not([data-sys=light]) .tag.new { color:#8ff0bf; background:#0f3324; } }
 :root:not([data-theme=light])[data-sys=dark] .tag.new { color:#8ff0bf; background:#0f3324; }
 .note.warn { border-left:3px solid var(--accent); }
+.msg .todo { margin:12px 0 0; padding:10px 12px; border-radius:10px; color:var(--warn); background:var(--warn-soft); overflow-wrap:anywhere; }
 </style>
 </head>
 <body>
@@ -1534,6 +1535,7 @@ function poll(since, log, resultEl, doneText, after) {
     if (j.state === "running") { setTimeout(function () { poll(j.next, log, resultEl, doneText, after); }, 600); return; }
     if (after) setTimeout(function () { after(j); }, 300);
     S.running = false; msg(resultEl, j.state === "done" ? doneText : j.result, j.state === "done" ? "ok" : "err");
+    (j.notes || []).forEach(function (n) { resultEl.appendChild(el("p", "todo", "Still to do: " + n)); });
     if (S.after && S.after.pending) { S.after.pending = false; S.after.done = j.state === "done"; S.after.ok = j.ok || null; }
     api("/api/state").then(function (st) {
       S.ups = st.uploads || []; drawUps();   // an uploaded zip that installed is gone; one that failed stays, still ticked

@@ -20,14 +20,15 @@ import (
 
 // nativeRoot is one plugin found in a zip.
 type nativeRoot struct {
-	Dir     string            // the zip folder holding its plugin.json ("" for the zip's top)
-	Folder  string            // its folder name in VST2 Plugins: "<Manufacturer> - VST - <Name>"
-	Name    string            // from plugin.json
-	Version string            // from plugin.json
-	Bins    map[string]string // "file32", "file64" or "file": the binary's path inside the folder
-	Desktop []string          // builds for the MPC software on a computer (SDK 1.2), left out: a standalone MPC never reads them
-	PJ      []byte            // plugin.json to write instead of the zip's (nil: the zip's own is right)
-	Fixes   []string          // what was changed to make it install, for the log
+	Dir      string            // the zip folder holding its plugin.json ("" for the zip's top)
+	Folder   string            // its folder name in VST2 Plugins: "<Manufacturer> - VST - <Name>"
+	Name     string            // from plugin.json
+	Version  string            // from plugin.json
+	Bins     map[string]string // "file32", "file64" or "file": the binary's path inside the folder
+	Desktop  []string          // builds for the MPC software on a computer (SDK 1.2), left out: a standalone MPC never reads them
+	PJ       []byte            // plugin.json to write instead of the zip's (nil: the zip's own is right)
+	WasNamed string            // the folder name its plugin.json gave, when that was wrong
+	Fixes    []string          // what was changed to make it install, for the log
 }
 
 func zjoin(dir, rel string) string {
@@ -142,10 +143,33 @@ func findNative(files []*zip.File) ([]nativeRoot, error) {
 		} else if err := repairBins(names, c.dir, c.pj, &r, set); err != nil {
 			return nil, fmt.Errorf("%s: %w", c.pj.Name, err)
 		}
-		want := legalFolderName(strings.TrimSpace(c.pj.Manufacturer) + " - VST - " + strings.TrimSpace(c.pj.Name))
-		if strings.TrimSpace(c.pj.Manufacturer) == "" {
-			want = legalFolderName("VST - " + strings.TrimSpace(c.pj.Name))
+		want := nativeFolderName(c.pj)
+		var alts [][2]string
+		if f := names[zjoin(c.dir, "plugin-meta.xml")]; f != nil {
+			if b, err := readZipFile(f, 1<<20); err == nil {
+				if m, err := parsePluginMeta(b); err == nil {
+					alts = append(alts, [2]string{m.Manufacturer, m.Name})
+				}
+			}
 		}
+		if m, n := splitFolderName(path.Base(c.dir)); m != "" {
+			alts = append(alts, [2]string{m, n})
+		}
+		for _, k := range []string{"file32", "file64", "file"} {
+			if r.Bins[k] == "" {
+				continue
+			}
+			fixed, note := correctNames(names[zjoin(c.dir, r.Bins[k])], &c.pj, alts...)
+			for k, v := range fixed {
+				set[k] = v
+			}
+			if len(fixed) > 0 {
+				r.WasNamed, r.Name = want, c.pj.Name
+				r.Fixes = append(r.Fixes, note)
+			}
+			break
+		}
+		want = nativeFolderName(c.pj)
 		if len(want) >= 128 {
 			return nil, fmt.Errorf("%s: the folder name %q is too long for MPC", c.pj.Name, want)
 		}
@@ -178,6 +202,14 @@ func findNative(files []*zip.File) ([]nativeRoot, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Folder < out[j].Folder })
 	return out, nil
+}
+
+func nativeFolderName(pj pluginJSON) string {
+	m, n := strings.TrimSpace(pj.Manufacturer), strings.TrimSpace(pj.Name)
+	if m == "" {
+		return legalFolderName("VST - " + n)
+	}
+	return legalFolderName(m + " - VST - " + n)
 }
 
 func bits(key string) string {

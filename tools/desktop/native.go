@@ -185,6 +185,10 @@ type NFolder struct {
 	// SDK zip does not say which files are the user's).
 	Keep      []string
 	KeepExtra []string
+	// WasNamed: the folder name earlier versions of the app gave this plugin by mistake (plugin.json had the wrong names). A copy
+	// there is this plugin: it is replaced, not left beside the new one.
+	WasNamed string
+	Bin      string // the library's path in the folder
 }
 
 // sizes is what each regular file should measure on the device, to check the copy.
@@ -526,7 +530,7 @@ func (p *Package) NativeFolders(devArch string) ([]NFolder, error) {
 				ents = append(ents, NEntry{Rel: "plugin.json", Data: r.PJ, Mode: 0o644})
 				sort.Slice(ents, func(i, j int) bool { return ents[i].Rel < ents[j].Rel })
 			}
-			f := NFolder{Name: r.Folder, ZipPath: p.Path, Title: r.Name, Version: r.Version, Entries: ents, Links: links, Notes: append([]string{}, r.Fixes...), KeepExtra: []string{"Content"}}
+			f := NFolder{Name: r.Folder, ZipPath: p.Path, Title: r.Name, Version: r.Version, Entries: ents, Links: links, Notes: append([]string{}, r.Fixes...), KeepExtra: []string{"Content"}, WasNamed: r.WasNamed, Bin: bin}
 			if len(r.Desktop) > 0 {
 				f.Notes = append(f.Notes, "its builds for the MPC software on a computer are left out: the MPC does not use them")
 			}
@@ -578,15 +582,23 @@ func (p *Package) NativeFolders(devArch string) ([]NFolder, error) {
 		// A release since November 2026 brings its own plugin.json, which can say more than the conversion knows (MPE, an MPC
 		// Sample's knobs): used as it is when it names this very library.
 		own, ownPJ := names[dir+"/plugin.json"], []byte(nil)
+		wasNamed, nameNote := "", ""
 		if own != nil {
 			if b, err := readZipFile(own, 1<<20); err == nil {
 				var pj pluginJSON
 				if json.Unmarshal(b, &pj) == nil && pj.Name != "" && pj.Manufacturer != "" && names[dir+"/"+pj.binaryFor(key)] != nil {
 					if h, err := readZipFile(names[dir+"/"+pj.binaryFor(key)], 20); err == nil {
 						if a, err := elfArch(h); err == nil && a == arch {
+							was := legalFolderName(pj.Manufacturer + " - VST - " + pj.Name)
+							skinM, skinN := splitFolderName(m.Skin)
+							var set map[string]string
+							set, nameNote = correctNames(names[dir+"/"+pj.binaryFor(key)], &pj, [2]string{meta.Manufacturer, meta.Name}, [2]string{skinM, skinN})
+							if len(set) > 0 {
+								wasNamed = was
+							}
 							ownPJ, meta.Name, meta.Manufacturer = b, pj.Name, pj.Manufacturer
-							if pj.Format == "" {
-								if ownPJ, err = editPluginJSON(b, nil, true); err != nil {
+							if pj.Format == "" || len(set) > 0 {
+								if ownPJ, err = editPluginJSON(b, set, pj.Format == ""); err != nil {
 									ownPJ = nil
 								}
 							}
@@ -617,7 +629,10 @@ func (p *Package) NativeFolders(devArch string) ([]NFolder, error) {
 		if ownPJ != nil {
 			pj = ownPJ
 		}
-		f := NFolder{Name: folder, ZipPath: p.Path, Title: meta.Name, Version: version, Links: links}
+		f := NFolder{Name: folder, ZipPath: p.Path, Title: meta.Name, Version: version, Links: links, WasNamed: wasNamed, Bin: rel}
+		if nameNote != "" {
+			f.Notes = append(f.Notes, nameNote)
+		}
 		for _, k := range m.UserData {
 			if safeRel(k) {
 				f.Keep = append(f.Keep, k)
